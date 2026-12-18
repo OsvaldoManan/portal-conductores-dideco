@@ -150,13 +150,13 @@ function api_reemplazar(clave, patente, conductor) {
   return true;
 }
 
-/** Cubre con la mejor opción todo lo que puede resolverse sin mover otro programa ni exceder horas o descanso. */
+/** Cubre con la mejor opción todo lo que puede resolverse con licencia comprobada y sin mover otro programa ni exceder horas o descanso. */
 function api_cubrirTodo() {
   var us = exigir(COORD), u = umbrales(), fer = feriados(), avisos = {}, hechas = 0;
   var lista = _afectadas(u, fer);
   // Primero las salidas aprobadas, que ya están comprometidas con un solicitante; después los programas habituales
   lista.filter(function (a) { return a.tipo === 'salida'; }).concat(lista.filter(function (a) { return a.tipo === 'bloque'; })).forEach(function (a) {
-    var o = _opciones(a, u, fer).opciones.filter(function (x) { return !x.objecion; })[0];
+    var o = _opciones(a, u, fer).opciones.filter(function (x) { return !x.objecion && x.licenciaOk; })[0];
     if (!o) return;
     (avisos[o.conductor] = avisos[o.conductor] || []).push(_reemplazar(a, o.patente, o.conductor, u, us.correo));
     hechas++;

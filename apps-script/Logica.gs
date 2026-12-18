@@ -329,7 +329,7 @@ function sugerirAsignacion(sol, vehiculos, conductores, ocupacion, umbrales) {
         // Un término el mismo día es parte de la misma jornada, no un descanso entre jornadas
         if (isoFecha(c.ultimoTermino) !== isoFecha(sol.fecha) && d < u.descansoH) { p -= 50; objecion = true; reparos.push('Solo ' + String(d).replace('.', ',') + ' h de descanso previo'); }
       }
-      pares.push({ patente: v.patente, tipo: v.tipo, conductor: c.nombre, puntaje: Math.round(p), objecion: objecion, motivos: motivos, reparos: reparos });
+      pares.push({ patente: v.patente, tipo: v.tipo, conductor: c.nombre, puntaje: Math.round(p), objecion: objecion, licenciaOk: !lic, motivos: motivos, reparos: reparos });
     });
     if (sinLicencia.length) descartes.push({ quien: v.patente + ' con ' + sinLicencia.join(', '), motivo: 'la licencia no sirve para este vehículo, que exige ' + limpiarClases(v.aceptadas).split(', ').join(' o ') });
   });
