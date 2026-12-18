@@ -199,6 +199,11 @@ details.peq{margin-bottom:10px} details.peq summary{cursor:pointer;font-weight:6
 .modal .acciones{display:flex;gap:8px;justify-content:flex-end;margin-top:16px;flex-wrap:wrap}
 .tostada{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--tinta);color:#fff;padding:12px 18px;border-radius:8px;z-index:30;max-width:90vw;font-size:14px;box-shadow:0 8px 24px rgba(0,0,0,.25)}
 .tostada.error{background:var(--rojo)}
+.actualizando{position:sticky;top:12px;z-index:20;width:max-content;margin:0 auto -30px;background:var(--tinta);color:#fff;font-size:12.5px;font-weight:600;border-radius:999px;padding:5px 14px;height:30px;box-sizing:border-box}
+.cubrir{border:1px solid var(--linea);border-left:4px solid var(--rojo);border-radius:10px;padding:12px 14px;display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) auto;gap:10px 18px;align-items:center;font-size:13.5px}
+.cubrir>div{display:flex;flex-direction:column;align-items:flex-start;gap:3px} .cubrir>.acc{flex-direction:row;gap:8px} .cubrir .rep{color:var(--ambar);font-weight:600;font-size:12.5px} .cubrir .etq{white-space:normal}
+@media (max-width:760px){.cubrir{grid-template-columns:1fr}}
+.bloque.sincubrir{border:1px dashed var(--rojo)} .bloque.sincubrir small{color:var(--rojo);font-weight:600}
 .cargando{padding:40px;text-align:center;color:var(--suave)}
 
 /* Móvil: app del conductor y formulario */
@@ -244,9 +249,7 @@ details.peq{margin-bottom:10px} details.peq summary{cursor:pointer;font-weight:6
 </style>
 
 </head>
-<body>
-  <div id="app"><div class="cargando">Cargando el Portal de Conductores DIDECO…</div></div>
-  <script>/*
+<body><script>/*
  * Simulador de los servicios de Google Apps Script para probar el portal en un navegador.
  * Planilla en memoria, correos y documentos registrados en la consola. Solo para pruebas.
  */
@@ -260,6 +263,7 @@ function _hojaSim(nombre) {
     getLastRow: function () { return datos.length; },
     getLastColumn: function () { return datos.reduce(function (m, f) { return Math.max(m, f.length); }, 0); },
     getMaxRows: function () { return Math.max(1000, datos.length); },
+    getDataRange: function () { return h.getRange(1, 1, Math.max(1, h.getLastRow()), Math.max(1, h.getLastColumn())); },
     setFrozenRows: function () { return h; },
     appendRow: function (fila) { datos.push(fila.slice()); return h; },
     deleteRow: function (n) { datos.splice(n - 1, 1); },
@@ -417,9 +421,8 @@ var LECTURA = ['Coordinación', 'Dirección'];
 var CONDUCTOR = ['Conductor', 'Coordinación'];
 
 function doGet() {
-  var t = HtmlService.createTemplateFromFile('Index');
-  t.usuario = JSON.stringify(usuarioActual());
-  return t.evaluate()
+  // No lee la planilla: la página aparece de inmediato y pide sus datos en una sola llamada (api_arranque)
+  return HtmlService.createTemplateFromFile('Index').evaluate()
     .setTitle(NOMBRE_PORTAL)
     .addMetaTag('viewport', 'width=device-width, initial-scale=1, maximum-scale=1')
     .setFaviconUrl('https://www.gstatic.com/images/icons/material/system/2x/directions_car_black_48dp.png');
@@ -506,6 +509,19 @@ function api_sesion() {
   var u = usuarioActual();
   var um = umbrales();
   return paraCliente({ usuario: u, unidades: unidades(), hoy: _hoy(), anticipacionDias: um.anticipacionDias, logo: LOGO_ESCUDO_COLOR, logoContigo: LOGO_CONTIGO_COLOR });
+}
+
+/**
+ * Todo lo que necesita la primera pantalla, en una sola llamada. Cada llamada aparte espera a la anterior
+ * y vuelve a leer la planilla. datos: respuestas ya listas, por nombre de función (ver llamar en Cliente.html).
+ */
+function api_arranque() {
+  var s = api_sesion(), datos = {}, p = s.usuario.perfil;
+  if (LECTURA.indexOf(p) >= 0) datos = { api_flota: api_flota(), api_conductores: api_conductores(), api_inicio: api_inicio() };
+  else if (p === PERFILES.CONDUCTOR) {
+    try { datos.api_hoy = api_hoy(); } catch (e) { /* la app lo pide de nuevo y muestra el motivo */ }
+  }
+  return { sesion: s, datos: datos };
 }
 
 // ---------- Solicitantes ----------
@@ -602,16 +618,14 @@ function api_inicio() {
   var mantProgramar = operativas.filter(function (v) { var m = _mantencionVehiculo(v, u).estado; return m !== 'Al día' && m !== 'Por registrar'; }).length;
   var revisiones = operativas.filter(function (v) { var e = _vencimientosVehiculo(v, u).estado; return e === 'Vencido' || e === 'Vence pronto'; }).length;
   // Salidas de hoy según la calendarización (con el vehículo habitual de cada conductor)
-  var nombres = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
-  var esFeriado = fer.indexOf(hoyIso) >= 0;
-  var habitual = {};
-  leer('Conductores').forEach(function (c) { habitual[c.nombre] = c.patenteHabitual; });
-  var hoyCal = esFeriado ? [] : leer('Calendarizacion').filter(function (c) { return c.dia === nombres[hoy.getDay()]; })
-    .map(function (c) { return { bloque: c.bloque, unidad: c.unidad, conductor: c.conductor, patente: habitual[c.conductor] || '' }; });
+  var hoyCal = _bloquesDia(hoy, u, fer);
+  var porCubrir = _afectadas(u, fer);
+  if (porCubrir.length) alertas.push({ nivel: diasEntre(hoy, porCubrir[0].fecha) <= 1 ? 'alta' : 'media', modulo: 'reemplazos',
+    texto: (porCubrir.length === 1 ? 'Hay 1 salida' : 'Hay ' + porCubrir.length + ' salidas') + ' sin conductor o vehículo disponible. La primera es el ' + fechaLarga(porCubrir[0].fecha).toLowerCase() + '.' });
   return paraCliente({
     alertas: alertas.sort(function (a, b) { return a.nivel === b.nivel ? 0 : a.nivel === 'alta' ? -1 : 1; }),
     cifras: { pendientes: pendientes.length, salidasHoy: salidasHoy.length, enCurso: enCurso.length, otAbiertas: ots.length, borradores: borradores.length, kmMes: kmMes,
-      flota: flota.length, operativas: operativas.length, mantProgramar: mantProgramar, revisiones: revisiones, alertasHoras: _alertasHoras().alertas.length },
+      flota: flota.length, operativas: operativas.length, mantProgramar: mantProgramar, revisiones: revisiones, alertasHoras: _alertasHoras().alertas.length, reemplazos: porCubrir.length },
     salidasHoy: salidasHoy, enCurso: enCurso, hoyCal: hoyCal, linea: _linea(hoy), hitos: _hitos(hoy, fer, u)
   });
 }
@@ -691,30 +705,36 @@ function _horasConSalida(conductor, sol, u, fer) {
     : { usadas: h.diurnasMin / 60, comprometidas: (h.compDiurnasMin + extra.diurnasMin) / 60, tope: h.topeDiurnas };
 }
 
-/** Lo programado en un día: bloques de la calendarización y salidas aprobadas, con su horario en minutos. */
+/**
+ * Lo programado en un día: bloques de la calendarización y salidas aprobadas, con su horario en minutos.
+ * problema: por qué no puede hacerse tal como está (conductor ausente o vehículo fuera de servicio), o null.
+ */
 function _ocupacionDia(fecha, u, fer) {
-  var iso = isoFecha(fecha), items = [], habitual = {};
-  leer('Conductores').forEach(function (c) { habitual[c.nombre] = c.patenteHabitual; });
-  var dia = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'][fecha.getDay()];
-  if (fer.indexOf(iso) < 0) leer('Calendarizacion').forEach(function (c, i) {
-    if (c.dia !== dia) return;
-    var h = horarioBloque(c.bloque, fecha, u);
-    items.push({ clave: 'B' + i, tipo: 'bloque', patente: habitual[c.conductor] || '', conductor: c.conductor, unidad: c.unidad, ini: h.ini, fin: h.fin,
-      texto: c.unidad + ' (' + String(c.bloque).toLowerCase() + ')' });
+  var iso = isoFecha(fecha), hoy = _hoy();
+  var items = _bloquesDia(fecha, u, fer).map(function (b) {
+    return { clave: b.clave, tipo: 'bloque', patente: b.patente, conductor: b.conductor, titular: b.titular, unidad: b.unidad, ini: b.ini, fin: b.fin,
+      texto: b.unidad + ' (' + b.bloque.toLowerCase() + ')', problema: b.problema };
   });
   leer('Solicitudes').forEach(function (s) {
     if ((s.estado !== 'Aprobada' && s.estado !== 'Realizada') || isoFecha(fechaDe(s.fecha)) !== iso) return;
-    items.push({ clave: s.id, tipo: 'salida', patente: s.patente, conductor: s.conductor, unidad: s.unidad, ini: aMinutos(horaTexto(s.salida)), fin: aMinutos(horaTexto(s.regreso)),
-      texto: 'la salida ' + s.id, id: s.id, destino: s.destino, estado: s.estado });
+    var tramo = { ini: aMinutos(horaTexto(s.salida)), fin: aMinutos(horaTexto(s.regreso)) };
+    items.push({ clave: s.id, tipo: 'salida', patente: s.patente, conductor: s.conductor, unidad: s.unidad, ini: tramo.ini, fin: tramo.fin,
+      texto: 'la salida ' + s.id, id: s.id, destino: s.destino, estado: s.estado,
+      problema: s.estado === 'Aprobada' && fecha >= hoy ? _problema(s.conductor, s.patente, fecha, tramo, u) : null });
   });
   return items;
+}
+
+/** Lo que de verdad ocupa a cada uno: un conductor ausente no ocupa su vehículo, y uno fuera de servicio no ocupa al suyo. */
+function _ocupando(items) {
+  return items.filter(function (x) { return x.tipo !== 'bloque' || !x.problema || x.problema.tipo !== 'conductor'; });
 }
 
 /** Línea de tiempo de un día: una fila por vehículo operativo, pendientes sin asignar y choques. */
 function _linea(fecha) {
   var u = umbrales(), fer = feriados(), iso = isoFecha(fecha);
   var items = _ocupacionDia(fecha, u, fer);
-  var choques = choquesDelDia(items);
+  var choques = choquesDelDia(_ocupando(items));
   leer('Viajes').forEach(function (v) {
     if (v.estado !== 'En curso' || isoFecha(fechaDe(v.fecha)) !== iso) return;
     items.push({ clave: v.id, tipo: 'viaje', patente: v.patente, conductor: v.conductor, unidad: v.unidad, destino: v.destino, ini: aMinutos(horaTexto(v.horaSalida)), fin: null, texto: 'En ruta' });
@@ -745,20 +765,28 @@ function api_sugerencias(id) {
   exigir(LECTURA);
   var s = buscar('Solicitudes', 'id', id);
   if (!s) throw new Error('No existe la solicitud ' + id + '.');
-  var u = umbrales(), fer = feriados(), sol = _solParaLogica(s);
+  var sol = _solParaLogica(s);
   sol.unidad = s.unidad;
-  var inicio = new Date(sol.fecha.getFullYear(), sol.fecha.getMonth(), sol.fecha.getDate(), 0, aMinutos(sol.salida));
+  return paraCliente(_sugerir(sol, id, umbrales(), feriados()));
+}
+
+/** sol: como en _solParaLogica, más unidad. clave: la salida o bloque que se asigna, para no contarlo como ocupado. */
+function _sugerir(sol, clave, u, fer) {
+  var tramo = { ini: aMinutos(sol.salida), fin: aMinutos(sol.regreso) };
+  var inicio = new Date(sol.fecha.getFullYear(), sol.fecha.getMonth(), sol.fecha.getDate(), 0, tramo.ini);
   var vehiculos = leer('Flota').map(function (v) {
     return { patente: v.patente, tipo: v.tipo, capacidad: v.capacidad === '' ? null : +v.capacidad, operativo: v.estado === 'Operativa',
       bloqueado: _vencimientosVehiculo(v, u, sol.fecha).bloquea, mantencion: _mantencionVehiculo(v, u).estado };
   });
+  var ausencias = _ausencias();
   var conductores = leer('Conductores').filter(function (c) { return c.activo !== 'No'; }).map(function (c) {
     var lic = fechaDe(c.licenciaVence);
     return { nombre: c.nombre, patenteHabitual: c.patenteHabitual, licenciaVencida: !!lic && lic < sol.fecha,
-      horas: _horasConSalida(c.nombre, sol, u, fer), ultimoTermino: _ultimoTermino(c.nombre, inicio, id) };
+      ausente: !!ausenciaEn(ausencias, c.nombre, sol.fecha, tramo, u),
+      horas: _horasConSalida(c.nombre, sol, u, fer), ultimoTermino: _ultimoTermino(c.nombre, inicio, clave) };
   });
-  var ocupacion = _ocupacionDia(sol.fecha, u, fer).filter(function (o) { return o.id !== id; });
-  return paraCliente(sugerirAsignacion(sol, vehiculos, conductores, ocupacion, u));
+  var ocupacion = _ocupando(_ocupacionDia(sol.fecha, u, fer)).filter(function (o) { return o.clave !== clave; });
+  return sugerirAsignacion(sol, vehiculos, conductores, ocupacion, u);
 }
 
 /** Avisos al asignar un vehículo y conductor a una solicitud (reglas 8, 9, 14, 15). */
@@ -785,6 +813,9 @@ function api_avisosAsignacion(id, patente, conductor) {
     if (conductor && o.conductor === conductor) avisos.push({ codigo: 'cruce', regla: 14, texto: conductor + ' ya tiene la salida ' + o.id + ' en ese horario.' });
     if (patente && o.patente === patente) avisos.push({ codigo: 'cruce', regla: 14, texto: patente + ' ya está asignado a la salida ' + o.id + ' en ese horario.' });
   });
+  if (conductor && ausenciaEn(_ausencias(), conductor, sol.fecha, { ini: aMinutos(sol.salida), fin: aMinutos(sol.regreso) }, u)) {
+    avisos.push({ codigo: 'ausencia', texto: conductor + ' tiene una ausencia registrada en esa fecha.' });
+  }
   return paraCliente({ avisos: avisos, reglas: reglasAlAprobar(sol, fer, u) });
 }
 
@@ -810,6 +841,8 @@ function api_resolverSolicitud(id, r) {
   var um = umbrales();
   if (_vencimientosVehiculo(v, um).bloquea) throw new Error(r.patente + ' tiene documentos vencidos (regla 9). Asigne otro vehículo.');
   var check = api_avisosAsignacion(id, r.patente, r.conductor);
+  var ausente = check.avisos.filter(function (a) { return a.codigo === 'ausencia'; })[0];
+  if (ausente) throw new Error(ausente.texto + ' Asigne a otro conductor.');
   var anticipacion = check.avisos.some(function (a) { return a.codigo === 'anticipacion'; });
   if (anticipacion && !_si(s.vistoBuenoDirector) && !r.vistoBueno) {
     throw new Error('La solicitud tiene menos de 48 horas de anticipación: requiere visto bueno del Director (regla 14). Marque la casilla de visto bueno si ya lo tiene.');
@@ -849,7 +882,7 @@ function api_calendario(lunesIso) {
   var lunes = fechaDe(lunesIso) || _hoy();
   lunes = new Date(lunes.getFullYear(), lunes.getMonth(), lunes.getDate() - ((lunes.getDay() + 6) % 7));
   var nombres = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
-  var cal = leer('Calendarizacion'), sols = leer('Solicitudes');
+  var sols = leer('Solicitudes'), u = umbrales(), fer = feriados();
   var dias = [];
   for (var i = 0; i < 7; i++) {
     var f = new Date(lunes.getFullYear(), lunes.getMonth(), lunes.getDate() + i);
@@ -857,7 +890,7 @@ function api_calendario(lunesIso) {
     var feriado = (leer('Feriados').filter(function (x) { return isoFecha(fechaDe(x.fecha)) === iso; })[0] || {}).nombre || '';
     dias.push({
       fecha: iso, nombre: nombres[i], feriado: feriado,
-      bloques: feriado ? [] : cal.filter(function (c) { return c.dia === nombres[i]; }).map(function (c) { return { bloque: c.bloque, unidad: c.unidad, conductor: c.conductor }; }),
+      bloques: _bloquesDia(f, u, fer).map(function (b) { return { bloque: b.bloque, unidad: b.unidad, conductor: b.conductor, titular: b.titular, patente: b.patente, problema: b.problema ? b.problema.texto : '' }; }),
       salidas: sols.filter(function (s) { return (s.estado === 'Aprobada' || s.estado === 'Realizada' || s.estado === 'Pendiente') && isoFecha(fechaDe(s.fecha)) === iso; })
         .map(function (s) { return { id: s.id, estado: s.estado, salida: horaTexto(s.salida), regreso: horaTexto(s.regreso), unidad: s.unidad, destino: s.destino, conductor: s.conductor, patente: s.patente, reglas: String(s.reglas || '') }; })
     });
@@ -937,6 +970,7 @@ function api_conductores() {
     for (var k in c) o[k] = c[k];
     o.horas = _horasConductor(c.nombre, mes, u, fer);
     o.materiales = mats.filter(function (m) { return m.conductor === c.nombre; });
+    o.ausencias = _ausencias().filter(function (x) { return x.conductor === c.nombre && x.hasta >= _hoy(); });
     return o;
   }));
 }
@@ -1145,8 +1179,6 @@ function _conductorActual() {
 function api_hoy() {
   var c = _conductorActual();
   var hoy = _hoy(), iso = isoFecha(hoy);
-  var nombres = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
-  var esFeriado = feriados().indexOf(iso) >= 0;
   var viajes = leer('Viajes').filter(function (v) { return v.conductor === c.nombre; });
   var enCurso = viajes.filter(function (v) { return v.estado === 'En curso'; })[0] || null;
   var hechosHoy = viajes.filter(function (v) { return isoFecha(fechaDe(v.fecha)) === iso; });
@@ -1157,16 +1189,17 @@ function api_hoy() {
   var v = buscar('Flota', 'patente', c.patenteHabitual);
   var lunes = new Date(hoy); lunes.setDate(lunes.getDate() - ((lunes.getDay() + 6) % 7));
   var fotos = leer('Fotos').filter(function (f) { return f.patente === c.patenteHabitual && fechaDe(f.fecha) >= lunes; }).map(function (f) { return f.angulo; });
-  var bloques = esFeriado ? [] : leer('Calendarizacion').filter(function (b) { return b.conductor === c.nombre && b.dia === nombres[hoy.getDay()]; });
+  var u = umbrales();
+  var bloques = _bloquesDia(hoy, u, feriados()).filter(function (b) { return b.conductor === c.nombre && !(b.problema && b.problema.tipo === 'conductor'); });
   salidas.forEach(function (s) { s.hecha = hechosHoy.some(function (h) { return h.idSolicitud === s.id; }); });
-  var u = umbrales(), km = {};
+  var km = {};
   leer('Flota').forEach(function (x) { km[x.patente] = x.kmActual; });
   var paso = siguientePaso({
     ahora: aMinutos(Utilities.formatDate(new Date(), ZONA, 'HH:mm')), jornada: jornada, enCurso: enCurso,
     finJornada: aMinutos(hoy.getDay() === 5 ? u.jornadaFinVie : u.jornadaFinLunJue),
     salidas: salidas.filter(function (s) { return !s.hecha; }).map(function (s) { return { id: s.id, ini: aMinutos(horaTexto(s.salida)) }; }),
     // Un bloque cuenta como atendido cuando ya hubo un viaje de esa unidad en su horario
-    bloques: bloques.map(function (b, i) { var h = horarioBloque(b.bloque, hoy, u); return { i: i, ini: h.ini, fin: h.fin, unidad: b.unidad }; })
+    bloques: bloques.map(function (b, i) { return { i: i, ini: b.ini, fin: b.fin, unidad: b.unidad }; })
       .filter(function (b) { return !hechosHoy.some(function (v) { var m = aMinutos(horaTexto(v.horaSalida)); return v.unidad === b.unidad && m >= b.ini - 60 && m < b.fin; }); })
   });
   return paraCliente({
@@ -1326,17 +1359,21 @@ var ESQUEMA = {
   Materiales: ['id', 'fecha', 'conductor', 'implemento', 'cantidad', 'estado', 'observacion'],
   Documentos: ['id', 'creado', 'tipo', 'titulo', 'referencia', 'reglas', 'estado', 'url', 'docId', 'revisadoPor'],
   Feriados: ['fecha', 'nombre'],
+  Ausencias: ['id', 'conductor', 'desde', 'hasta', 'jornada', 'tipo', 'registradaPor'],
+  Reemplazos: ['id', 'fecha', 'bloque', 'unidad', 'titular', 'conductor', 'patente', 'creadoPor'],
   Umbrales: ['clave', 'valor', 'descripcion'],
   Registro: ['fecha', 'usuario', 'accion', 'detalle']
 };
 
 /** Prefijo de identificador por pestaña. */
 var PREFIJOS = { Solicitudes: 'S-', Viajes: 'V-', Jornadas: 'J-', Mantenciones: 'M-', Ordenes_trabajo: 'OT-',
-  Fotos: 'F-', Materiales: 'MT-', Documentos: 'D-' };
+  Fotos: 'F-', Materiales: 'MT-', Documentos: 'D-', Ausencias: 'A-', Reemplazos: 'R-' };
+
+var TIPOS_AUSENCIA = ['Vacaciones', 'Permiso administrativo', 'Licencia médica', 'Capacitación', 'Otra'];
 
 /** Columnas que se guardan como fecha (el resto de horas se guarda como texto HH:mm). */
 var COLUMNAS_FECHA = ['fechaUltimaMantencion', 'revisionVence', 'soapVence', 'permisoVence', 'licenciaVence',
-  'recibida', 'fecha', 'apertura', 'cierre', 'creado', 'resueltaEl'];
+  'recibida', 'fecha', 'apertura', 'cierre', 'creado', 'resueltaEl', 'desde', 'hasta'];
 
 var DESCRIPCION_UMBRALES = {
   topeAlerta: 'Alerta al porcentaje del tope de horas extras (0,8 = 80 %)',
@@ -1417,21 +1454,26 @@ function libro() { return SpreadsheetApp.getActive(); }
 
 function hoja(tabla) {
   var h = libro().getSheetByName(tabla);
-  if (!h) throw new Error('Falta la pestaña ' + tabla + '. Ejecute Portal DIDECO › Instalar.');
-  return h;
+  if (h) return h;
+  // En un portal ya instalado, las pestañas que agrega una versión nueva se crean solas
+  if (ESQUEMA[tabla] && libro().getSheetByName('Flota')) {
+    return conBloqueo(function () {
+      if (!libro().getSheetByName(tabla)) _crearPestana(libro(), tabla);
+      return libro().getSheetByName(tabla);
+    });
+  }
+  throw new Error('Falta la pestaña ' + tabla + '. Ejecute Portal DIDECO › Instalar.');
 }
 
 function encabezados(h) {
   return h.getRange(1, 1, 1, h.getLastColumn()).getValues()[0].map(String);
 }
 
+/** Lee la pestaña completa en una sola consulta a la planilla: cada consulta cuesta décimas de segundo. */
 function leer(tabla) {
   if (_cache[tabla]) return _cache[tabla];
-  var h = hoja(tabla);
-  var n = h.getLastRow();
-  if (n < 2) return (_cache[tabla] = []);
-  var cab = encabezados(h);
-  var filas = h.getRange(2, 1, n - 1, cab.length).getValues();
+  var filas = hoja(tabla).getDataRange().getValues();
+  var cab = (filas.shift() || []).map(String);
   var lista = [];
   filas.forEach(function (f, i) {
     if (f.join('') === '') return;
@@ -1495,6 +1537,18 @@ function actualizar(tabla, campoClave, valorClave, cambios) {
   });
 }
 
+/** Borra la fila con ese id. */
+function eliminar(tabla, id) {
+  return conBloqueo(function () {
+    delete _cache[tabla];
+    var o = buscar(tabla, 'id', id);
+    if (!o) throw new Error('No existe ' + id + '.');
+    hoja(tabla).deleteRow(o._fila);
+    delete _cache[tabla];
+    return o;
+  });
+}
+
 var _bloqueos = 0;
 function conBloqueo(fn) {
   if (_bloqueos > 0) return fn();
@@ -1552,8 +1606,9 @@ function exigir(perfiles) {
 /** Convierte fechas a texto para enviarlas al navegador (google.script.run no admite Date). */
 function paraCliente(x) {
   if (x instanceof Date) {
-    var hm = Utilities.formatDate(x, ZONA, 'HH:mm');
-    return Utilities.formatDate(x, ZONA, hm === '00:00' ? 'yyyy-MM-dd' : "yyyy-MM-dd'T'HH:mm");
+    // Sin Utilities.formatDate: el proyecto corre en la zona de ZONA y estas conversiones son cientos
+    var min = x.getHours() * 60 + x.getMinutes();
+    return isoFecha(x) + (min ? 'T' + aHora(min) : '');
   }
   if (Array.isArray(x)) return x.map(paraCliente);
   if (x && typeof x === 'object') {
@@ -2115,9 +2170,38 @@ function choquesDelDia(items) {
 }
 
 /**
+ * Ausencia de un conductor que se cruza con un tramo del día, o null.
+ * ausencias: [{conductor, desde, hasta (Date), jornada: 'Todo el día'|'Mañana'|'Tarde', tipo}]; tramo: {ini, fin} en minutos
+ */
+function ausenciaEn(ausencias, conductor, fecha, tramo, umbrales) {
+  var u = conUmbrales(umbrales), dia = isoFecha(fecha);
+  return ausencias.filter(function (a) {
+    if (a.conductor !== conductor || !a.desde || !a.hasta || dia < isoFecha(a.desde) || dia > isoFecha(a.hasta)) return false;
+    var t = { ini: 0, fin: 1440 };
+    if (a.jornada === 'Mañana') t.fin = aMinutos(u.bloqueTardeDesde);
+    if (a.jornada === 'Tarde') t.ini = aMinutos(u.bloqueMananaHasta);
+    return seCruzan(t, tramo);
+  })[0] || null;
+}
+
+/** Devuelve un mensaje de error o null si la ausencia es válida. existentes: las ya registradas. */
+function validarAusencia(a, existentes) {
+  if (!a.conductor) return 'Elija el conductor.';
+  if (!(a.desde instanceof Date) || !(a.hasta instanceof Date)) return 'Indique desde y hasta qué día.';
+  if (a.hasta < a.desde) return 'La fecha de término no puede ser anterior a la de inicio.';
+  if (diasEntre(a.desde, a.hasta) > 366) return 'La ausencia supera un año. Si dejó el cargo, marque al conductor como inactivo.';
+  var choca = existentes.filter(function (e) {
+    return e.conductor === a.conductor && e.desde && e.hasta && a.desde <= e.hasta && e.desde <= a.hasta &&
+      (e.jornada === a.jornada || e.jornada === 'Todo el día' || a.jornada === 'Todo el día');
+  })[0];
+  return choca ? a.conductor + ' ya tiene una ausencia registrada en esas fechas (' + choca.id + ').' : null;
+}
+
+/**
  * Mejores combinaciones de vehículo y conductor para una solicitud.
  * vehiculos: [{patente, tipo, capacidad, operativo, bloqueado, mantencion}]
- * conductores: [{nombre, patenteHabitual, licenciaVencida, horas: {usadas, comprometidas, tope}, ultimoTermino}]
+ * sol.conductorActual y sol.patenteActual (opcionales): asignación vigente, que se prefiere conservar al buscar un reemplazo
+ * conductores: [{nombre, patenteHabitual, licenciaVencida, ausente, horas: {usadas, comprometidas, tope}, ultimoTermino}]
  * ocupacion: items del mismo día, como en choquesDelDia
  */
 function sugerirAsignacion(sol, vehiculos, conductores, ocupacion, umbrales) {
@@ -2139,7 +2223,8 @@ function sugerirAsignacion(sol, vehiculos, conductores, ocupacion, umbrales) {
   });
   var cs = conductores.filter(function (c) {
     var s = salidaDe('conductor', c.nombre), motivo = '';
-    if (c.licenciaVencida) motivo = 'licencia vencida a la fecha de la salida';
+    if (c.ausente) motivo = 'ausente en esa fecha';
+    else if (c.licenciaVencida) motivo = 'licencia vencida a la fecha de la salida';
     else if (s) motivo = 'ocupado en ' + s.texto;
     if (motivo) descartes.push({ quien: c.nombre, motivo: motivo });
     return !motivo;
@@ -2149,14 +2234,17 @@ function sugerirAsignacion(sol, vehiculos, conductores, ocupacion, umbrales) {
   vs.forEach(function (v) {
     cs.forEach(function (c) {
       var p = 100, motivos = [], reparos = [];
+      var objecion = false;
+      if (sol.conductorActual === c.nombre) { p += 40; motivos.push('Ya estaba a cargo'); }
+      if (sol.patenteActual === v.patente) { p += 15; motivos.push('Mantiene el vehículo'); }
       if (c.patenteHabitual === v.patente) { p += 15; motivos.push('Es su vehículo habitual'); }
       if (v.capacidad === null) { p -= 10; reparos.push('Capacidad del vehículo sin registrar'); }
-      else { p -= Math.min(20, v.capacidad - asientos(sol)); motivos.push(v.capacidad + ' plazas para ' + asientos(sol) + (asientos(sol) === 1 ? ' persona' : ' personas')); }
+      else { p -= Math.min(20, v.capacidad - asientos(sol)); if (asientos(sol)) motivos.push(v.capacidad + ' plazas para ' + asientos(sol) + (asientos(sol) === 1 ? ' persona' : ' personas')); }
       if (String(v.mantencion || '').indexOf('Vencida') === 0) { p -= 25; reparos.push('Mantención ' + v.mantencion.toLowerCase()); }
 
       var ajenos = cruces.filter(function (o) { return o.tipo === 'bloque' && o.unidad !== sol.unidad && (o.conductor === c.nombre || o.patente === v.patente); });
       var propio = cruces.some(function (o) { return o.tipo === 'bloque' && o.unidad === sol.unidad && o.conductor === c.nombre; });
-      ajenos.forEach(function (o) { p -= 30; reparos.push('Habría que mover ' + o.texto + (o.conductor === c.nombre ? '' : ', que usa este vehículo')); });
+      ajenos.forEach(function (o) { p -= 30; objecion = true; reparos.push('Habría que mover ' + o.texto + (o.conductor === c.nombre ? '' : ', que usa este vehículo')); });
       if (propio) { p += 20; motivos.push('Ya atiende a ' + sol.unidad + ' en ese bloque'); }
       else if (!ajenos.length) motivos.push('Libre en ese horario');
 
@@ -2165,16 +2253,16 @@ function sugerirAsignacion(sol, vehiculos, conductores, ocupacion, umbrales) {
       else {
         var av = ((+c.horas.usadas || 0) + (+c.horas.comprometidas || 0)) / +c.horas.tope;
         p -= Math.min(20, av * 20);
-        if (eh === 'Supera el tope') { p -= 60; reparos.push('Supera su tope de horas extras'); }
+        if (eh === 'Supera el tope') { p -= 60; objecion = true; reparos.push('Supera su tope de horas extras'); }
         else if (eh === 'Sobre el umbral') { p -= 25; reparos.push('Horas extras al ' + Math.round(av * 100) + ' % del tope'); }
         else motivos.push('Horas extras al ' + Math.round(av * 100) + ' % del tope');
       }
       if (c.ultimoTermino) {
         var d = Math.max(0, Math.round((inicio - c.ultimoTermino) / 360000) / 10);
         // Un término el mismo día es parte de la misma jornada, no un descanso entre jornadas
-        if (isoFecha(c.ultimoTermino) !== isoFecha(sol.fecha) && d < u.descansoH) { p -= 50; reparos.push('Solo ' + String(d).replace('.', ',') + ' h de descanso previo'); }
+        if (isoFecha(c.ultimoTermino) !== isoFecha(sol.fecha) && d < u.descansoH) { p -= 50; objecion = true; reparos.push('Solo ' + String(d).replace('.', ',') + ' h de descanso previo'); }
       }
-      pares.push({ patente: v.patente, tipo: v.tipo, conductor: c.nombre, puntaje: Math.round(p), motivos: motivos, reparos: reparos });
+      pares.push({ patente: v.patente, tipo: v.tipo, conductor: c.nombre, puntaje: Math.round(p), objecion: objecion, motivos: motivos, reparos: reparos });
     });
   });
   pares.sort(function (a, b) {
@@ -2454,6 +2542,9 @@ function diaria() {
     var f = fechaDe(s.fecha);
     if (s.estado === 'Pendiente' && f && f <= manana) lineas.push('Solicitud <b>' + esc(s.id) + '</b> (' + esc(s.unidad) + ') del ' + Utilities.formatDate(f, ZONA, 'dd-MM') + ' sigue pendiente');
   });
+  _afectadas(u, feriados()).forEach(function (a) {
+    if (diasEntre(hoy, a.fecha) <= 2) lineas.push('<b>' + esc(a.unidad) + '</b>, ' + Utilities.formatDate(a.fecha, ZONA, 'dd-MM') + ' a las ' + aHora(a.ini) + ': ' + esc(a.motivo) + ', falta reemplazo');
+  });
   if (lineas.length) avisar(correosCoordinacion(), 'Alertas del día · ' + Utilities.formatDate(hoy, ZONA, 'dd-MM-yyyy'), '<p>' + lineas.join('<br>') + '</p>');
   return lineas.length;
 }
@@ -2463,7 +2554,7 @@ function semanal() {
   var hoy = soloFecha(new Date());
   var lunes = new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate() - ((hoy.getDay() + 6) % 7));
   var nombres = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
-  var fer = feriados(), cal = leer('Calendarizacion'), sols = leer('Solicitudes');
+  var fer = feriados(), u = umbrales(), ausencias = _ausencias(), sols = leer('Solicitudes');
   var enviados = 0;
   leer('Conductores').forEach(function (c) {
     if (c.activo === 'No' || !c.correo) return;
@@ -2471,7 +2562,10 @@ function semanal() {
     for (var i = 0; i < 7; i++) {
       var f = new Date(lunes.getFullYear(), lunes.getMonth(), lunes.getDate() + i);
       var iso = isoFecha(f), items = [];
-      if (fer.indexOf(iso) < 0) cal.forEach(function (b) { if (b.dia === nombres[i] && b.conductor === c.nombre) items.push(b.bloque + ': ' + b.unidad); });
+      if (ausenciaEn(ausencias, c.nombre, f, { ini: 0, fin: 1440 }, u)) items.push('Ausencia registrada');
+      _bloquesDia(f, u, fer).forEach(function (b) {
+        if (b.conductor === c.nombre && !(b.problema && b.problema.tipo === 'conductor')) items.push(b.bloque + ': ' + b.unidad + (b.titular !== c.nombre ? ' (reemplaza a ' + b.titular + ', en ' + b.patente + ')' : ''));
+      });
       sols.forEach(function (s) {
         if (s.conductor === c.nombre && s.estado === 'Aprobada' && isoFecha(fechaDe(s.fecha)) === iso) items.push(horaTexto(s.salida) + '–' + horaTexto(s.regreso) + ': ' + s.unidad + ', ' + s.destino + ' (' + s.patente + ')');
       });
@@ -2571,8 +2665,179 @@ function mensual(inicioMes) {
 
 function _con(a, b) { var r = {}, k; for (k in a) r[k] = a[k]; for (k in b) r[k] = b[k]; return r; }
 
-instalarSimulado();
-var USUARIO = usuarioActual();</script>
+/** Ausencias de conductores y reemplazos: qué salidas quedan sin cubrir y quién puede tomarlas. */
+
+var DIAS_REEMPLAZO = 14; // Hasta cuántos días adelante se revisan los bloques de la calendarización
+
+/** Ausencias con sus fechas convertidas. */
+function _ausencias() {
+  return leer('Ausencias').map(function (a) {
+    return { id: a.id, conductor: a.conductor, desde: fechaDe(a.desde), hasta: fechaDe(a.hasta), jornada: a.jornada, tipo: a.tipo };
+  });
+}
+
+/** Por qué no puede salir esta combinación en esa fecha, o null. El texto no dice el tipo de ausencia. */
+function _problema(conductor, patente, fecha, tramo, u) {
+  if (ausenciaEn(_ausencias(), conductor, fecha, tramo, u)) return { tipo: 'conductor', texto: conductor + ' está ausente' };
+  var v = patente ? buscar('Flota', 'patente', patente) : null;
+  if (v && v.estado !== 'Operativa') return { tipo: 'vehiculo', texto: patente + ' está fuera de servicio' };
+  if (v && _vencimientosVehiculo(v, u, fecha).bloquea) return { tipo: 'vehiculo', texto: patente + ' tendrá documentos vencidos' };
+  return null;
+}
+
+/** Bloques de la calendarización de una fecha, con los reemplazos de ese día ya aplicados. */
+function _bloquesDia(fecha, u, fer) {
+  var iso = isoFecha(fecha);
+  if (fer.indexOf(iso) >= 0) return [];
+  var dia = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'][fecha.getDay()];
+  var hechos = leer('Reemplazos').filter(function (r) { return isoFecha(fechaDe(r.fecha)) === iso; });
+  return leer('Calendarizacion').filter(function (c) { return c.dia === dia; }).map(function (c) {
+    var h = horarioBloque(c.bloque, fecha, u);
+    var r = hechos.filter(function (x) { return x.bloque === c.bloque && x.unidad === c.unidad && x.titular === c.conductor; })[0];
+    var conductor = r ? r.conductor : c.conductor;
+    var patente = r ? r.patente : (buscar('Conductores', 'nombre', c.conductor) || {}).patenteHabitual || '';
+    return { clave: [iso, c.bloque, c.unidad, c.conductor].join('|'), bloque: c.bloque, unidad: c.unidad, titular: c.conductor, conductor: conductor, patente: patente,
+      idReemplazo: r ? r.id : '', ini: h.ini, fin: h.fin, problema: fecha >= _hoy() ? _problema(conductor, patente, fecha, h, u) : null };
+  });
+}
+
+/** Bloques y salidas aprobadas, de hoy en adelante, que no pueden hacerse tal como están asignados. */
+function _afectadas(u, fer) {
+  var hoy = _hoy(), ahora = aMinutos(Utilities.formatDate(new Date(), ZONA, 'HH:mm')), r = [];
+  function vigente(fecha, fin) { return fecha > hoy || fin > ahora; }
+  for (var i = 0; i < DIAS_REEMPLAZO; i++) {
+    var f = new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate() + i);
+    _bloquesDia(f, u, fer).forEach(function (b) {
+      if (b.problema && vigente(f, b.fin)) r.push({ clave: b.clave, tipo: 'bloque', fecha: f, ini: b.ini, fin: b.fin, bloque: b.bloque, unidad: b.unidad, destino: '',
+        titular: b.titular, conductor: b.conductor, patente: b.patente, idReemplazo: b.idReemplazo, motivo: b.problema.texto });
+    });
+  }
+  leer('Solicitudes').forEach(function (s) {
+    var f = fechaDe(s.fecha);
+    if (s.estado !== 'Aprobada' || !f || f < hoy) return;
+    var tramo = { ini: aMinutos(horaTexto(s.salida)), fin: aMinutos(horaTexto(s.regreso)) };
+    var p = vigente(f, tramo.fin) && _problema(s.conductor, s.patente, f, tramo, u);
+    if (!p || leer('Viajes').some(function (v) { return v.idSolicitud === s.id; })) return;
+    r.push({ clave: s.id, tipo: 'salida', fecha: f, ini: tramo.ini, fin: tramo.fin, unidad: s.unidad, destino: s.destino, conductor: s.conductor, patente: s.patente,
+      motivo: p.texto, pasajeros: +s.pasajeros || 0, acompanantes: +s.acompanantes || 0 });
+  });
+  return r.sort(function (a, b) { return a.fecha - b.fecha || a.ini - b.ini; });
+}
+
+function _opciones(a, u, fer) {
+  return _sugerir({ fecha: a.fecha, salida: aHora(a.ini), regreso: aHora(a.fin), pasajeros: a.pasajeros || 0, acompanantes: a.acompanantes || 0, unidad: a.unidad,
+    conductorActual: a.conductor, patenteActual: a.patente }, a.clave, u, fer);
+}
+
+function api_reemplazos() {
+  exigir(LECTURA);
+  var u = umbrales(), fer = feriados(), hoy = _hoy();
+  return paraCliente({
+    dias: DIAS_REEMPLAZO, tipos: TIPOS_AUSENCIA,
+    afectadas: _afectadas(u, fer).map(function (a) { var g = _opciones(a, u, fer); a.opciones = g.opciones; a.descartes = g.descartes; return a; }),
+    ausencias: _ausencias().filter(function (a) { return a.hasta >= hoy; }).sort(function (a, b) { return a.desde - b.desde; }),
+    hechos: leer('Reemplazos').filter(function (r) { return fechaDe(r.fecha) >= hoy; }).sort(function (a, b) { return fechaDe(a.fecha) - fechaDe(b.fecha); })
+  });
+}
+
+function api_registrarAusencia(d) {
+  var us = exigir(COORD);
+  var a = { conductor: d.conductor, desde: fechaDe(d.desde), hasta: fechaDe(d.hasta || d.desde), jornada: d.jornada || 'Todo el día', tipo: d.tipo };
+  if (!buscar('Conductores', 'nombre', a.conductor)) throw new Error('Elija el conductor.');
+  if (TIPOS_AUSENCIA.indexOf(a.tipo) < 0 || ['Todo el día', 'Mañana', 'Tarde'].indexOf(a.jornada) < 0) throw new Error('Revise el tipo y la jornada de la ausencia.');
+  var err = validarAusencia(a, _ausencias());
+  if (err) throw new Error(err);
+  a.registradaPor = us.correo;
+  var n = agregar('Ausencias', a);
+  registrar('Ausencia registrada', n.id + ' · ' + a.conductor + ' · ' + isoFecha(a.desde) + ' a ' + isoFecha(a.hasta));
+  return { porCubrir: _afectadas(umbrales(), feriados()).length };
+}
+
+function api_quitarAusencia(id) {
+  exigir(COORD);
+  var a = eliminar('Ausencias', id);
+  registrar('Ausencia quitada', id + ' · ' + a.conductor);
+  return true;
+}
+
+/** Saca de servicio un vehículo con falla y abre su orden de trabajo. */
+function api_reportarFalla(patente, descripcion) {
+  exigir(COORD);
+  if (!buscar('Flota', 'patente', patente)) throw new Error('Elija el vehículo.');
+  if (!String(descripcion || '').trim()) throw new Error('Describa la falla.');
+  actualizar('Flota', 'patente', patente, { estado: 'En taller' });
+  var ot = agregar('Ordenes_trabajo', { patente: patente, origen: 'Falla reportada por coordinación', descripcion: String(descripcion).trim(), estado: 'Por cotizar', apertura: _hoy() });
+  registrar('Vehículo fuera de servicio', patente + ' · ' + ot.id);
+  return { ot: ot.id, porCubrir: _afectadas(umbrales(), feriados()).length };
+}
+
+/** Aplica el reemplazo y devuelve el texto para avisar al nuevo conductor. */
+function _reemplazar(a, patente, conductor, u, correo) {
+  var v = buscar('Flota', 'patente', patente), c = buscar('Conductores', 'nombre', conductor);
+  if (!v || v.estado !== 'Operativa' || !c || c.activo === 'No') throw new Error('Elija un vehículo operativo y un conductor activo.');
+  _opciones(a, u, feriados()).descartes.forEach(function (d) {
+    if (d.quien === patente || d.quien === conductor) throw new Error(d.quien + ' no está disponible: ' + d.motivo + '.');
+  });
+  var cuando = fechaLarga(a.fecha) + ', de ' + aHora(a.ini) + ' a ' + aHora(a.fin);
+  if (a.tipo === 'bloque') {
+    if (a.idReemplazo) actualizar('Reemplazos', 'id', a.idReemplazo, { conductor: conductor, patente: patente, creadoPor: correo });
+    else agregar('Reemplazos', { fecha: a.fecha, bloque: a.bloque, unidad: a.unidad, titular: a.titular, conductor: conductor, patente: patente, creadoPor: correo });
+  } else {
+    var s = buscar('Solicitudes', 'id', a.clave);
+    // Los borradores anteriores nombran al conductor o vehículo que ya no va
+    String(s.documentos || '').split(/,\s*/).forEach(function (id) { if (id && buscar('Documentos', 'id', id)) actualizar('Documentos', 'id', id, { estado: 'Anulado' }); });
+    s = actualizar('Solicitudes', 'id', a.clave, { patente: patente, conductor: conductor, documentos: '' });
+    try {
+      actualizar('Solicitudes', 'id', a.clave, { documentos: documentosAlAprobar(s, v, c).map(function (d) { return d.id; }).join(', ') });
+    } catch (e) {
+      registrar('Error al generar documentos', a.clave + ' · ' + e.message);
+    }
+    avisar(s.correoSolicitante, 'Cambio en su salida ' + a.clave, '<p>Su salida del ' + esc(cuando) + ' a ' + esc(a.destino) + ' se mantiene, con un cambio: irá ' + esc(conductor) + ' en ' + esc(v.tipo) + ' ' + esc(patente) + '.</p>');
+    if (a.conductor !== conductor) avisar(correoConductor(a.conductor), 'Salida ' + a.clave + ' reasignada', '<p>La salida ' + esc(a.clave) + ' del ' + esc(cuando) + ' quedó a cargo de otro conductor.</p>');
+  }
+  registrar('Reemplazo', a.clave + ' · ' + patente + ' · ' + conductor);
+  return cuando + ': ' + a.unidad + (a.destino ? ', ' + a.destino + ' (' + a.clave + ')' : '') + ', en ' + patente;
+}
+
+function _avisarReemplazos(porConductor) {
+  for (var n in porConductor) avisar(correoConductor(n), 'Salidas que debe cubrir', '<p>Coordinación le asignó estas salidas:</p><p>' + porConductor[n].map(esc).join('<br>') + '</p>');
+}
+
+function api_reemplazar(clave, patente, conductor) {
+  var us = exigir(COORD), u = umbrales();
+  var a = _afectadas(u, feriados()).filter(function (x) { return x.clave === clave; })[0];
+  if (!a) throw new Error('Esta salida ya no necesita reemplazo. Actualice la página.');
+  var aviso = {};
+  aviso[conductor] = [_reemplazar(a, patente, conductor, u, us.correo)];
+  _avisarReemplazos(aviso);
+  return true;
+}
+
+/** Cubre con la mejor opción todo lo que puede resolverse sin mover otro programa ni exceder horas o descanso. */
+function api_cubrirTodo() {
+  var us = exigir(COORD), u = umbrales(), fer = feriados(), avisos = {}, hechas = 0;
+  var lista = _afectadas(u, fer);
+  // Primero las salidas aprobadas, que ya están comprometidas con un solicitante; después los programas habituales
+  lista.filter(function (a) { return a.tipo === 'salida'; }).concat(lista.filter(function (a) { return a.tipo === 'bloque'; })).forEach(function (a) {
+    var o = _opciones(a, u, fer).opciones.filter(function (x) { return !x.objecion; })[0];
+    if (!o) return;
+    (avisos[o.conductor] = avisos[o.conductor] || []).push(_reemplazar(a, o.patente, o.conductor, u, us.correo));
+    hechas++;
+  });
+  _avisarReemplazos(avisos);
+  return { hechas: hechas, quedan: lista.length - hechas };
+}
+
+/** Deshace el reemplazo de un bloque: vuelve a su conductor titular. */
+function api_quitarReemplazo(id) {
+  exigir(COORD);
+  var r = eliminar('Reemplazos', id);
+  registrar('Reemplazo deshecho', id + ' · ' + r.unidad + ' · ' + r.conductor);
+  avisar(correoConductor(r.conductor), 'Ya no debe cubrir ' + r.unidad, '<p>El reemplazo del ' + esc(fechaLarga(fechaDe(r.fecha))) + ' (' + esc(String(r.bloque).toLowerCase()) + ', ' + esc(r.unidad) + ') quedó sin efecto.</p>');
+  return true;
+}
+
+instalarSimulado();</script>
 <div id="sim" style="position:fixed;top:0;right:0;z-index:50;background:#1D2125;color:#fff;font:12px system-ui;padding:6px 10px;border-bottom-left-radius:8px">
   Vista previa con datos de demostración · ver como:
   <select id="sim-u" style="font-size:12px">
@@ -2583,16 +2848,21 @@ var USUARIO = usuarioActual();</script>
   </select>
 </div>
 <script>
-document.getElementById('sim-u').onchange = function () { SIM.usuario = this.value; $app.innerHTML = ''; iniciar(); };
+document.getElementById('sim-u').onchange = function () { SIM.usuario = this.value; $app.innerHTML = ''; FLOTA_CACHE = CONDUCTORES_CACHE = null; RECUERDO = {}; iniciar(); };
 </script>
+  <div id="app"><div class="cargando">Cargando el Portal de Conductores DIDECO…</div></div>
   <script>
 /* Utilidades compartidas del navegador. */
 var SESION = null;
 var $app = document.getElementById('app');
 
+/** Respuestas que ya llegaron con la primera carga (api_arranque). Cada una se usa una sola vez. */
+var LISTO = {};
+
 /** Llama a una función del servidor y devuelve una promesa. */
 function llamar(fn) {
   var args = Array.prototype.slice.call(arguments, 1);
+  if (!args.length && LISTO[fn]) { var r = LISTO[fn]; delete LISTO[fn]; return Promise.resolve(r); }
   return new Promise(function (ok, mal) {
     var r = google.script.run.withSuccessHandler(ok).withFailureHandler(function (e) { mal(e); });
     r[fn].apply(r, args);
@@ -2679,9 +2949,9 @@ function barra(avance) {
 }
 
 function iniciar() {
-  llamar('api_sesion').then(function (s) {
-    SESION = s;
-    var p = s.usuario.perfil;
+  llamar('api_arranque').then(function (a) {
+    SESION = a.sesion; LISTO = a.datos;
+    var p = SESION.usuario.perfil;
     if (p === 'Coordinación' || p === 'Dirección') vistaCoordinacion();
     else if (p === 'Conductor') vistaConductor();
     else vistaSolicitud();
@@ -2826,11 +3096,13 @@ function htmlPaso(d) {
   }
   if (p.accion === 'bloque') {
     b = d.bloques[p.i];
-    return caja('Programa de la ' + esc(String(b.bloque).toLowerCase()), esc(b.unidad), d.vehiculo ? esc(d.vehiculo.patente) : '', 'Salir', 'iniciarBloque(' + p.i + ')');
+    return caja('Programa de la ' + esc(String(b.bloque).toLowerCase()), esc(b.unidad), esc(b.patente) + reemplazaA(b), 'Salir', 'iniciarBloque(' + p.i + ')');
   }
   if (p.accion === 'terminar') return caja('Sin salidas pendientes', 'Cierre su jornada', '', 'Terminar jornada', 'terminarJornada()');
   return caja('Sin salidas pendientes', 'Está disponible', 'Si sale por otro encargo, regístrelo aquí.', 'Registrar un viaje', 'iniciarBloque(-1)');
 }
+
+function reemplazaA(b) { return b.titular !== b.conductor ? ' · reemplaza a ' + esc(b.titular) : ''; }
 
 /** Lo que no es el siguiente paso, pero puede necesitarse. */
 function htmlOtras(d) {
@@ -2875,7 +3147,7 @@ function htmlHoy() {
       (!puedeSalir ? '' : '<button class="btn sec" onclick="iniciarSalida(\'' + esc(s.id) + '\',\'' + esc(s.patente) + '\')">Salir ahora</button>') + '</div>' };
   }).concat(d.bloques.map(function (b, i) {
     if (d.paso.accion === 'bloque' && d.paso.i === i) return null;
-    return { orden: b.bloque === 'Mañana' ? '08:30' : '14:00', html: '<div class="tarjeta" style="gap:8px;padding:16px;margin-bottom:10px"><div class="tit"><b>' + esc(b.unidad) + '</b><span class="etq">' + esc(b.bloque) + '</span></div>' +
+    return { orden: b.bloque === 'Mañana' ? '08:30' : '14:00', html: '<div class="tarjeta" style="gap:8px;padding:16px;margin-bottom:10px"><div class="tit"><b>' + esc(b.unidad) + '</b><span class="etq">' + esc(b.bloque) + '</span></div><p class="suave peq" style="margin:0">' + esc(b.patente) + reemplazaA(b) + '</p>' +
       (!puedeSalir ? '' : '<button class="btn sec" onclick="iniciarBloque(' + i + ')">Salir ahora</button>') + '</div>' };
   }).filter(Boolean)).sort(function (a, b) { return a.orden < b.orden ? -1 : 1; });
   if (resto.length) h += '<h2 style="margin:16px 4px 10px">También hoy</h2>' + resto.map(function (x) { return x.html; }).join('');
@@ -2904,7 +3176,7 @@ function iniciarSalida(id, patente) {
 
 function iniciarBloque(i) {
   var b = i >= 0 ? HOY.bloques[i] : null;
-  var habitual = HOY.vehiculo ? HOY.vehiculo.patente : '';
+  var habitual = (b && b.patente) || (HOY.vehiculo ? HOY.vehiculo.patente : '');
   var ops = HOY.flota.map(function (p) { return '<option' + (p === habitual ? ' selected' : '') + '>' + esc(p) + '</option>'; }).join('');
   modal('<h2>' + (b ? 'Viaje de ' + esc(b.unidad) : 'Registrar viaje') + '</h2>' +
     (b ? '' : '<label class="campo">Unidad o programa<select class="in" id="v-uni">' + SESION.unidades.map(function (u) { return '<option>' + esc(u) + '</option>'; }).join('') + '</select></label>') +
@@ -3005,7 +3277,8 @@ var GRUPOS = [
   ['Operación', [
     ['inicio', 'Inicio', 'Resumen del día, alertas y próximos hitos.'],
     ['calendario', 'Calendarización semanal', 'Salidas por programa, jornada y conductor.'],
-    ['solicitudes', 'Requerimientos de salida', 'Pedidos de los funcionarios: anticipación, disponibilidad y documentos.']]],
+    ['solicitudes', 'Requerimientos de salida', 'Pedidos de los funcionarios: anticipación, disponibilidad y documentos.'],
+    ['reemplazos', 'Ausencias y reemplazos', 'Quién no está, qué salidas quedan sin cubrir y quién puede tomarlas.']]],
   ['Flota', [
     ['flota', 'Vehículos', 'Patentes asignadas a DIDECO, estado, ubicación y vencimientos.'],
     ['mantencion', 'Mantención', 'Plan por kilometraje y tiempo, órdenes de trabajo y reparaciones.'],
@@ -3043,21 +3316,36 @@ function vistaCoordinacion() {
   cargarListas().catch(function () {}).then(function () { ir('inicio'); });
 }
 
+var RECUERDO = {}; // Última versión vista de cada sección, solo en memoria
+
+/**
+ * Abre una sección. Si ya se había visto, la muestra de inmediato (sin poder tocarla) mientras llegan los datos nuevos.
+ * Cada visita usa un contenedor nuevo: una respuesta atrasada de otra sección queda en el contenedor descartado.
+ */
 function ir(m) {
+  var p = document.getElementById('principal');
+  if (p.dataset.listo) RECUERDO[p.dataset.listo] = p.innerHTML;
   MOD = m;
   $app.querySelectorAll('.menu button').forEach(function (b) {
     var on = b.dataset.m === m;
     b.classList.toggle('activo', on);
     if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
   });
-  var p = document.getElementById('principal');
-  p.innerHTML = cab() + '<div class="cargando">Cargando…</div>';
-  window.scrollTo(0, 0);
+  var nuevo = p.cloneNode(false);
+  delete nuevo.dataset.listo;
+  nuevo.inert = !!RECUERDO[m];
+  nuevo.setAttribute('aria-busy', 'true');
+  nuevo.innerHTML = RECUERDO[m] ? '<div class="actualizando" role="status">Actualizando…</div>' + RECUERDO[m] : cab() + '<div class="cargando">Cargando…</div>';
+  p.replaceWith(nuevo);
+  p = nuevo;
+  if (!RECUERDO[m] || !MISMA) window.scrollTo(0, 0);
+  MISMA = false;
   ({ inicio: modInicio, calendario: modCalendario, solicitudes: modSolicitudes, flota: modFlota, mantencion: modMantencion,
-    bitacora: modBitacora, conductores: modConductores, horas: modHoras, jornada: modJornada, documentos: modDocumentos,
+    bitacora: modBitacora, conductores: modConductores, reemplazos: modReemplazos, horas: modHoras, jornada: modJornada, documentos: modDocumentos,
     automatizacion: modAutomatizacion })[m](p);
 }
-function recargar() { ir(MOD); }
+var MISMA = false;
+function recargar() { MISMA = true; ir(MOD); }
 
 /** Encabezado de cada sección: fecha y semana, título, descripción y acciones. */
 function cab(acciones, desc) {
@@ -3068,7 +3356,13 @@ function cab(acciones, desc) {
     '<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">' + (acciones || '') +
     '<button class="btn sec" onclick="ir(\'documentos\')">Documentos del mes</button><button class="btn" onclick="nuevaSolicitud()">Nueva solicitud de salida</button></div></header>';
 }
-function pintar(p, html, acciones, desc) { p.innerHTML = cab(acciones, desc) + html; }
+function pintar(p, html, acciones, desc) {
+  if (!p.isConnected) return;
+  p.innerHTML = cab(acciones, desc) + html;
+  p.dataset.listo = MOD;
+  p.inert = false;
+  p.removeAttribute('aria-busy');
+}
 function semanaIso(d) {
   var t = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
   var dia = t.getUTCDay() || 7; t.setUTCDate(t.getUTCDate() + 4 - dia);
@@ -3081,7 +3375,7 @@ function nuevaSolicitud() {
 }
 function selectorMes(fn) { return '<input class="in" type="month" value="' + MES + '" style="width:auto" onchange="MES=this.value;' + fn + '()" aria-label="Mes">'; }
 function insignia(m, n) { var el = document.getElementById('ins-' + m); if (el) { el.hidden = !n; el.textContent = n; } }
-function fallaEn(p) { return function (e) { p.innerHTML = cab() + '<div class="alerta alta">' + esc(e && e.message ? e.message : e) + '</div>'; }; }
+function fallaEn(p) { return function (e) { if (!p.isConnected) return; p.inert = false; p.removeAttribute('aria-busy'); p.innerHTML = cab() + '<div class="alerta alta">' + esc(e && e.message ? e.message : e) + '</div>'; }; }
 
 function cargarListas() {
   if (FLOTA_CACHE && CONDUCTORES_CACHE) return Promise.resolve();
@@ -3137,7 +3431,7 @@ function editar(titulo, lista, valores, guardar) {
 function modInicio(p) {
   llamar('api_inicio').then(function (d) {
     var c = d.cifras;
-    insignia('solicitudes', c.pendientes); insignia('documentos', c.borradores); insignia('horas', c.alertasHoras);
+    insignia('solicitudes', c.pendientes); insignia('documentos', c.borradores); insignia('horas', c.alertasHoras); insignia('reemplazos', c.reemplazos);
     var man = d.hoyCal.filter(function (b) { return b.bloque === 'Mañana'; }), tar = d.hoyCal.filter(function (b) { return b.bloque !== 'Mañana'; });
     var disp = c.flota ? Math.round(c.operativas / c.flota * 100) : 0;
     var kpis = '<div class="kpis">' +
@@ -3187,11 +3481,11 @@ function htmlLinea(d) {
     var n = carriles(items);
     return '<div class="lt-fila ' + (clase || '') + '"><div class="lt-veh">' + cab + '</div><div class="lt-pista" style="min-height:' + (n * 50 + 8) + 'px;--horas:' + ((fin - ini) / 60) + '">' +
       (items.length ? '' : '<em>Libre todo el día</em>') + items.map(function (x) {
-        var detalle = hhmm(x.ini) + (x.enRuta ? ', en ruta' : '–' + hhmm(x.fin)) + ' · ' + x.unidad + (x.destino ? ' · ' + x.destino : '') + (x.conductor ? ' · ' + x.conductor : '') + (enChoque[x.clave] ? ' · Choque de horario' : '');
+        var detalle = hhmm(x.ini) + (x.enRuta ? ', en ruta' : '–' + hhmm(x.fin)) + ' · ' + x.unidad + (x.destino ? ' · ' + x.destino : '') + (x.conductor ? ' · ' + x.conductor : '') + (enChoque[x.clave] ? ' · Choque de horario' : '') + (x.problema ? ' · Sin cubrir: ' + x.problema.texto : '');
         var et = x.id ? 'button' : 'div';
-        return '<' + et + ' class="lt-item ' + x.tipo + (enChoque[x.clave] ? ' choque' : '') + '" title="' + esc(detalle) + '"' + (x.id ? ' aria-label="' + esc(detalle) + '" onclick="verSolicitud(\'' + esc(x.id) + '\')"' : '') +
+        return '<' + et + ' class="lt-item ' + x.tipo + (enChoque[x.clave] || x.problema ? ' choque' : '') + '" title="' + esc(detalle) + '"' + (x.id ? ' aria-label="' + esc(detalle) + '" onclick="verSolicitud(\'' + esc(x.id) + '\')"' : '') +
           ' style="left:' + pos(x.ini) + ';width:calc(' + ((x.fin - x.ini) / (fin - ini) * 100).toFixed(3) + '% - 3px);top:' + (x.carril * 50 + 4) + 'px;--c:' + (x.conductor ? colorDe(x.conductor) : '#C98A00') + '"><b>' +
-          esc((x.enRuta ? 'En ruta: ' : '') + (x.unidad || x.destino)) + '</b><span>' + esc(x.conductor ? corto(x.conductor) : x.destino) + (x.id ? ' · ' + esc(x.id) : '') + '</span></' + et + '>';
+          esc((x.enRuta ? 'En ruta: ' : '') + (x.unidad || x.destino)) + '</b><span>' + esc(x.problema ? 'Sin cubrir' : x.conductor ? corto(x.conductor) : x.destino) + (x.id ? ' · ' + esc(x.id) : '') + '</span></' + et + '>';
       }).join('') + '</div></div>';
   }
   var linea = d.hoy && ahora >= ini && ahora <= fin ? '<div class="lt-ahora"><i style="left:' + pos(ahora) + '"><span>' + hhmm(ahora) + '</span></i></div>' : '';
@@ -3202,11 +3496,15 @@ function htmlLinea(d) {
   var sinVeh = d.items.filter(function (x) { return !d.vehiculos.some(function (v) { return v.patente === x.patente; }); });
   if (sinVeh.length) filas.unshift(fila('<b>Sin vehículo</b><span>Conductor sin habitual</span>', sinVeh));
   if (d.pendientes.length) filas.unshift(fila('<b>Por asignar</b><span>' + d.pendientes.length + (d.pendientes.length === 1 ? ' pendiente' : ' pendientes') + '</span>', d.pendientes, 'porasignar'));
-  return (d.choques.length ? '<div>' + d.choques.map(function (c) { return '<div class="alerta alta"><span><b>Choque de horario.</b> ' + esc(c.texto) + '</span></div>'; }).join('') + '</div>' : '') +
+  return (d.choques.length ? '<div>' + d.choques.map(function (c) { return '<div class="alerta alta"><span><b>Choque de horario.</b> ' + esc(c.texto) + '</span></div>'; }).join('') + '</div>' : '') + avisoSinCubrir(d.items.filter(function (x) { return x.problema; }).length) +
     (d.feriado ? '<div class="alerta media">Es feriado: no rige la calendarización y toda salida requiere permiso de circulación.</div>' : '') +
     '<div class="lt" tabindex="0" role="region" aria-label="Línea de tiempo por vehículo"><div class="lt-int"><div class="lt-fila lt-horas"><div class="lt-veh"></div><div class="lt-pista">' + horas + '</div></div>' + filas.join('') + linea + '</div></div>' +
     '<div class="lt-ley"><span><i class="bloque"></i>Calendarización</span><span><i class="salida"></i>Salida aprobada</span><span><i class="pendiente"></i>Por asignar</span><span><i class="viaje"></i>En ruta</span></div>' +
     (d.fuera.length ? '<p class="nota">Fuera de servicio: ' + d.fuera.map(function (v) { return esc(v.patente) + ' (' + esc(String(v.estado).toLowerCase()) + ')'; }).join(', ') + '.</p>' : '');
+}
+
+function avisoSinCubrir(n) {
+  return n ? '<div class="alerta alta" style="justify-content:space-between;align-items:center;gap:12px"><span><b>' + (n === 1 ? '1 salida sin cubrir.' : n + ' salidas sin cubrir.') + '</b> El conductor está ausente o el vehículo no puede salir.</span><button class="btn sec chico" onclick="ir(\'reemplazos\')">Buscar reemplazo</button></div>' : '';
 }
 
 function verDia(iso) { DIA = iso; VISTA_CAL = 'Día'; ir('calendario'); }
@@ -3241,7 +3539,8 @@ function modCalendario(p) {
         if (!bs.length && (finde || bl === 'Mañana')) return;
         html += '<span class="franja' + (bl === 'Tarde' ? ' tarde' : '') + '">' + bl + '</span>';
         html += bs.map(function (b) {
-          return '<div class="bloque" style="--c:' + colorDe(b.conductor) + '" role="button" tabindex="0" onclick=\'editarBloque(' + JSON.stringify({ dia: dia.nombre, bloque: b.bloque, unidad: b.unidad, conductor: b.conductor }).replace(/'/g, '&#39;') + ')\'><b>' + esc(b.unidad) + '</b><span>' + esc(corto(b.conductor)) + '</span><small>' + esc(habitualDe(b.conductor)) + '</small></div>';
+          return '<div class="bloque' + (b.problema ? ' sincubrir' : '') + '" style="--c:' + colorDe(b.conductor) + '" role="button" tabindex="0" onclick=\'editarBloque(' + JSON.stringify({ dia: dia.nombre, bloque: b.bloque, unidad: b.unidad, conductor: b.titular }).replace(/'/g, '&#39;') + ')\'><b>' + esc(b.unidad) + '</b><span>' + esc(corto(b.conductor)) + '</span><small>' +
+            (b.problema ? 'Sin cubrir: ' + esc(b.problema) : esc(b.patente) + (b.conductor !== b.titular ? ' · reemplaza a ' + esc(corto(b.titular)) : '')) + '</small></div>';
         }).join('');
         if (!bs.length && bl === 'Tarde' && i === 4) html += '<div class="sin-prog">Sin programación. Desde las 14:31 toda salida requiere permiso de circulación de fin de semana.</div>';
       });
@@ -3304,6 +3603,7 @@ function modSolicitudes(p) {
         tabla(['N.°', 'Unidad y solicitante', 'Salida', 'Vehículo y conductor', 'Revisión automática', 'Documentos', 'Estado', '<span class="sr">Acción</span>'], filas, 'No hay requerimientos en este estado.'), filtros) +
       '<div class="flujo">' + seccion('Nuevo requerimiento de salida', 'Mismos campos de la solicitud oficial. Los avisos y documentos se calculan al analizarla.', '<div id="nf"></div>') +
       seccion('Demanda por unidad', 'Bloques calendarizados de la semana más requerimientos en cola.', demanda ? '<div class="pila" style="gap:8px">' + demanda + '</div>' : '<p class="suave">Sin datos.</p>', '', 'angosto') + '</div></div>');
+    if (!p.isConnected) return;
     var nf = document.getElementById('nf');
     nf.innerHTML = htmlFormularioSolicitud();
     montarFormularioSolicitud(nf, function () { setTimeout(recargar, 300); });
@@ -3340,7 +3640,7 @@ function verSolicitud(id) {
         var caja = m.querySelector('#a-avisos');
         caja.innerHTML = '<p class="suave peq">Revisando reglas…</p>';
         llamar('api_avisosAsignacion', s.id, pat.value, con.value).then(function (r) {
-          caja.innerHTML = (r.avisos.length ? r.avisos.map(function (a) { return '<div class="alerta ' + (a.codigo === 'vencimientos' || a.codigo === 'cruce' ? 'alta' : 'media') + '">Regla ' + a.regla + ': ' + esc(a.texto) + '</div>'; }).join('') : '<div class="alerta ok">Sin observaciones para esta asignación.</div>') +
+          caja.innerHTML = (r.avisos.length ? r.avisos.map(function (a) { return '<div class="alerta ' + (a.codigo === 'vencimientos' || a.codigo === 'cruce' || a.codigo === 'ausencia' ? 'alta' : 'media') + '">' + (a.regla ? 'Regla ' + a.regla + ': ' : '') + esc(a.texto) + '</div>'; }).join('') : '<div class="alerta ok">Sin observaciones para esta asignación.</div>') +
             '<p class="peq"><b>Al aprobar se redacta:</b> ' + r.reglas.map(function (n) { return esc(NOMBRE_REGLA[n]) + ' (regla ' + n + ')'; }).join(' · ') + '.</p>';
         }).catch(fallo);
       }
@@ -3528,7 +3828,7 @@ function modConductores(p) {
       var bloques = [];
       cal.dias.forEach(function (d) { d.bloques.forEach(function (b) { if (b.conductor === c.nombre) bloques.push(b.unidad); }); });
       var progs = bloques.filter(function (u, k) { return bloques.indexOf(u) === k; });
-      return '<article role="button" tabindex="0" onclick="editarConductor(' + i + ')"><div>' + circulo(c.nombre, true) + '<div><h2>' + esc(c.nombre) + (c.activo === 'No' ? ' <span class="etq">Inactivo</span>' : '') + '</h2><span class="suave peq">' + esc(c.calidadJuridica || 'Calidad jurídica por registrar') + '</span></div></div>' +
+      return '<article role="button" tabindex="0" onclick="editarConductor(' + i + ')"><div>' + circulo(c.nombre, true) + '<div><h2>' + esc(c.nombre) + (c.activo === 'No' ? ' <span class="etq">Inactivo</span>' : '') + (c.ausencias[0] ? ' <span class="etq aviso">' + (c.ausencias[0].desde <= hoyIso() ? 'Ausente hasta el ' + fechaCorta(c.ausencias[0].hasta) : 'Ausente desde el ' + fechaCorta(c.ausencias[0].desde)) + '</span>' : '') + '</h2><span class="suave peq">' + esc(c.calidadJuridica || 'Calidad jurídica por registrar') + '</span></div></div>' +
         '<dl><dt>Vehículo habitual</dt><dd>' + esc(c.patenteHabitual || '—') + '</dd><dt>Bloques semana</dt><dd>' + bloques.length + '</dd><dt>Programas</dt><dd>' + (progs.length ? esc(progs.join(', ')) : '—') + '</dd>' +
         '<dt>Cuenta</dt><dd>' + (c.correo ? esc(c.correo) : '<span class="etq aviso">Correo @munirengo.cl por registrar</span>') + '</dd>' +
         '<dt>Licencia</dt><dd>' + (c.claseLicencia ? esc(c.claseLicencia) + (c.licenciaVence ? ', vence ' + fecha(c.licenciaVence) : '') : '<span class="suave">Clase y vencimiento por registrar</span>') + '</dd>' +
@@ -3537,7 +3837,7 @@ function modConductores(p) {
     });
     pintar(p, '<div class="fichas">' + fichas.join('') + '</div><p class="nota">Cada conductor entra a la app con su correo @munirengo.cl. Sin correo registrado no puede usarla. Clic en una ficha para editarla.</p>', '',
       'Cuentas, vehículo habitual y programas atendidos.');
-    if (esCoord()) p.querySelector('.cabecera>div:last-child').insertAdjacentHTML('afterbegin', '<button class="btn sec" onclick="entregarMaterial()">Entrega de material</button><button class="btn sec" onclick="editarConductor()">Agregar conductor</button>');
+    if (esCoord()) p.querySelector('.cabecera>div:last-child').insertAdjacentHTML('afterbegin', '<button class="btn sec" onclick="registrarAusencia()">Registrar ausencia</button><button class="btn sec" onclick="entregarMaterial()">Entrega de material</button><button class="btn sec" onclick="editarConductor()">Agregar conductor</button>');
   }).catch(fallaEn(p));
 }
 function editarConductor(i) {
@@ -3555,6 +3855,90 @@ function entregarMaterial() {
     { k: 'implemento', l: 'Implemento', ayuda: 'Ej.: chaleco reflectante, botiquín, extintor' }, { k: 'cantidad', l: 'Cantidad', t: 'number' },
     { k: 'estado', l: 'Estado', t: 'select', o: ['Entregado', 'Devuelto', 'Extraviado'] }, { k: 'observacion', l: 'Observación', t: 'textarea' }],
     { cantidad: 1 }, function (d) { return llamar('api_registrarMaterial', d); });
+}
+
+// ----- Ausencias y reemplazos -----
+var TIPOS_AUS = ['Vacaciones', 'Permiso administrativo', 'Licencia médica', 'Capacitación', 'Otra'], REEMPLAZOS = null;
+
+function modReemplazos(p) {
+  Promise.all([llamar('api_reemplazos'), cargarListas()]).then(function (r) {
+    var d = REEMPLAZOS = r[0], n = d.afectadas.length, coord = esCoord();
+    insignia('reemplazos', n);
+    var claras = d.afectadas.filter(function (a) { return a.opciones.some(function (o) { return !o.objecion; }); }).length;
+    var tarjetas = d.afectadas.map(function (a, i) {
+      var o = a.opciones[0];
+      return '<article class="cubrir"><div><b>' + esc(fechaCorta(a.fecha)) + ' · ' + hhmm(a.ini) + '–' + hhmm(a.fin) + '</b><span>' + esc(a.unidad) + (a.destino ? ', ' + esc(a.destino) : '') + (a.tipo === 'salida' ? ' (' + esc(a.clave) + ')' : '') + '</span><span class="etq mal">' + esc(a.motivo) + '</span></div>' +
+        (o ? '<div><span class="suave peq">Mejor reemplazo</span><b>' + esc(corto(o.conductor)) + ' en ' + esc(o.patente) + '</b>' + (o.reparos.length ? '<span class="rep">' + esc(o.reparos[0]) + '</span>' : '<span class="suave peq">' + esc(o.motivos.slice(0, 2).join(' · ')) + '</span>') + '</div>' +
+          (coord ? '<div class="acc"><button class="btn chico" onclick="cubrir(' + i + ',0,this)">Asignar</button><button class="btn sec chico" onclick="verReemplazos(' + i + ')">Ver opciones</button></div>' : '')
+          : '<div><b>Nadie disponible</b><span class="suave peq">Cambie el horario, divida el traslado o cancele la salida.</span></div><div class="acc"><button class="btn sec chico" onclick="verReemplazos(' + i + ')">Ver por qué</button></div>') + '</article>';
+    }).join('');
+    var aus = d.ausencias.map(function (a) {
+      return '<tr><td><b>' + esc(a.conductor) + '</b></td><td>' + esc(a.tipo) + '</td><td>' + fechaCorta(a.desde) + (a.hasta !== a.desde ? ' al ' + fechaCorta(a.hasta) : '') + '<div class="suave peq">' + esc(a.jornada) + '</div></td><td>' + (a.desde <= hoyIso() ? '<span class="etq aviso">Ausente</span>' : '<span class="etq">Programada</span>') + '</td>' +
+        '<td>' + (coord ? '<button class="btn sec chico" onclick="quitarAusencia(\'' + esc(a.id) + '\',\'' + esc(a.conductor) + '\')">Quitar</button>' : '') + '</td></tr>';
+    });
+    var hechos = d.hechos.map(function (x) {
+      return '<tr><td>' + fechaCorta(x.fecha) + '<div class="suave peq">' + esc(x.bloque) + '</div></td><td>' + esc(x.unidad) + '</td><td>' + esc(corto(x.titular)) + '</td><td><b>' + esc(corto(x.conductor)) + '</b> en ' + esc(x.patente) + '</td>' +
+        '<td>' + (coord ? '<button class="btn sec chico" onclick="deshacerReemplazo(\'' + esc(x.id) + '\',this)">Deshacer</button>' : '') + '</td></tr>';
+    });
+    pintar(p, '<div class="pila">' + seccion('Salidas por cubrir' + (n ? ' (' + n + ')' : ''), 'Programas de los próximos ' + d.dias + ' días y todas las salidas aprobadas que quedaron sin conductor o sin vehículo.',
+        n ? '<div class="pila" style="gap:10px">' + tarjetas + '</div>' : '<div class="alerta ok">Todo está cubierto.</div>',
+        coord && claras > 1 ? '<button class="btn" onclick="cubrirTodo(this)">Asignar ' + claras + ' sin observaciones</button>' : '') +
+      '<div class="flujo">' + seccion('Ausencias', 'Vigentes y programadas. Quien está ausente no aparece en las sugerencias.', tabla(['Conductor', 'Tipo', 'Fechas', 'Estado', '<span class="sr">Acción</span>'], aus, 'No hay ausencias registradas.')) +
+      seccion('Reemplazos asignados', 'Valen solo para ese día. La calendarización semanal no cambia.', tabla(['Día', 'Programa', 'En vez de', 'Va', '<span class="sr">Acción</span>'], hechos, 'No hay reemplazos asignados.')) + '</div>' +
+      '<p class="nota">Al asignar se avisa por correo al conductor que cubre. Si es una salida aprobada, también al solicitante, y los documentos se redactan de nuevo. El portal no compara la clase de licencia con la que exige el vehículo: confírmela antes de asignar.</p></div>',
+      coord ? '<button class="btn sec" onclick="reportarFalla()">Vehículo con falla</button><button class="btn sec" onclick="registrarAusencia()">Registrar ausencia</button>' : '');
+  }).catch(fallaEn(p));
+}
+
+/** Después de una ausencia o falla: avisa y lleva a lo que quedó por cubrir. */
+function trasCambio(texto, n) {
+  FLOTA_CACHE = CONDUCTORES_CACHE = null;
+  cerrarModal();
+  tostada(texto + ' ' + (n ? (n === 1 ? 'Queda 1 salida' : 'Quedan ' + n + ' salidas') + ' por cubrir.' : 'No hay salidas por cubrir.'));
+  if (MOD === 'reemplazos') recargar(); else ir('reemplazos');
+}
+function activos() { return (CONDUCTORES_CACHE || []).filter(function (c) { return c.activo !== 'No'; }).map(function (c) { return c.nombre; }); }
+function registrarAusencia() {
+  modal('<h2>Registrar ausencia</h2><form id="fau">' + campos([{ k: 'conductor', l: 'Conductor', t: 'select', o: activos() }, { k: 'tipo', l: 'Tipo', t: 'select', o: TIPOS_AUS },
+    { k: 'desde', l: 'Primer día', t: 'date' }, { k: 'hasta', l: 'Último día', t: 'date' }, { k: 'jornada', l: 'Jornada', t: 'select', o: ['Todo el día', 'Mañana', 'Tarde'] }], { desde: hoyIso(), hasta: hoyIso() }) +
+    '</form><p class="nota">No escriba diagnósticos ni motivos médicos: solo se guarda el tipo y las fechas.</p><div class="acciones"><button class="btn sec" onclick="cerrarModal()">Cancelar</button><button class="btn" id="au-ok">Registrar</button></div>', function (m) {
+    var desde = m.querySelector('[name=desde]'), hasta = m.querySelector('[name=hasta]');
+    desde.onchange = function () { hasta.min = desde.value; if (hasta.value < desde.value) hasta.value = desde.value; };
+    m.querySelector('#au-ok').onclick = function () { conBoton(this, llamar('api_registrarAusencia', datosDe(m.querySelector('#fau')))).then(function (r) { trasCambio('Ausencia registrada.', r.porCubrir); }); };
+  });
+}
+function reportarFalla() {
+  var ops = (FLOTA_CACHE || []).filter(function (v) { return v.estado === 'Operativa'; }).map(function (v) { return v.patente; });
+  modal('<h2>Vehículo con falla</h2><p>El vehículo pasa a «En taller», se abre una orden de trabajo y sus salidas quedan por cubrir.</p><form id="ffa">' +
+    campos([{ k: 'patente', l: 'Vehículo', t: 'select', o: ops }, { k: 'descripcion', l: 'Qué le pasa', t: 'textarea' }], {}) +
+    '</form><div class="acciones"><button class="btn sec" onclick="cerrarModal()">Cancelar</button><button class="btn" id="fa-ok">Sacar de servicio</button></div>', function (m) {
+    m.querySelector('#fa-ok').onclick = function () { var d = datosDe(m.querySelector('#ffa')); conBoton(this, llamar('api_reportarFalla', d.patente, d.descripcion)).then(function (r) { trasCambio('Orden ' + r.ot + ' abierta.', r.porCubrir); }); };
+  });
+}
+function quitarAusencia(id, nombre) {
+  modal('<h2>Quitar ausencia</h2><p>' + esc(nombre) + ' vuelve a estar disponible en esas fechas. Los reemplazos ya asignados se mantienen: deshágalos si corresponde.</p><div class="acciones"><button class="btn sec" onclick="cerrarModal()">Volver</button><button class="btn" id="qa-ok">Quitar</button></div>', function (m) {
+    m.querySelector('#qa-ok').onclick = function () { conBoton(this, llamar('api_quitarAusencia', id)).then(function () { CONDUCTORES_CACHE = null; cerrarModal(); tostada('Ausencia quitada.'); recargar(); }); };
+  });
+}
+function deshacerReemplazo(id, btn) { conBoton(btn, llamar('api_quitarReemplazo', id)).then(function () { tostada('Reemplazo deshecho.'); recargar(); }); }
+function cubrir(i, k, btn) {
+  var a = REEMPLAZOS.afectadas[i], o = a.opciones[k];
+  return conBoton(btn, llamar('api_reemplazar', a.clave, o.patente, o.conductor)).then(function () { cerrarModal(); tostada('Cubre ' + corto(o.conductor) + ' en ' + o.patente + '. Se le avisó por correo.'); recargar(); });
+}
+function cubrirTodo(btn) {
+  conBoton(btn, llamar('api_cubrirTodo')).then(function (r) { tostada((r.hechas === 1 ? '1 salida cubierta.' : r.hechas + ' salidas cubiertas.') + (r.quedan ? ' Quedan ' + r.quedan + ' por revisar.' : '')); recargar(); });
+}
+function verReemplazos(i) {
+  var a = REEMPLAZOS.afectadas[i];
+  modal('<h2>Cubrir ' + esc(a.unidad) + '</h2><p>' + esc(fechaCorta(a.fecha)) + ', ' + hhmm(a.ini) + ' a ' + hhmm(a.fin) + '. ' + esc(a.motivo) + '.</p><div id="re-op"></div><div class="acciones"><button class="btn sec" onclick="cerrarModal()">Cerrar</button></div>', function (m) {
+    var caja = m.querySelector('#re-op');
+    pintarSugerencias(caja, a, function () {});
+    caja.querySelectorAll('button[data-i]').forEach(function (b) {
+      if (!esCoord()) { b.remove(); return; }
+      b.textContent = 'Asignar';
+      b.onclick = function () { cubrir(i, +b.dataset.i, b); };
+    });
+  });
 }
 
 /** Barra doble: horas usadas (oscura) y comprometidas (clara) frente al tope. */
