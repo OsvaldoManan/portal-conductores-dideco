@@ -33,6 +33,8 @@ igual('anticipación 1 día', codigos(avisosSolicitud(s1, { hoy: d(2026,12,15), 
 var s2 = sol(d(2026,12,24), '07:00', '21:30'); s2.pasajeros = 17; s2.acompanantes = 2;
 igual('capacidad y duración', codigos(avisosSolicitud(s2, { hoy: d(2026,12,10), capacidad: 4, umbrales: U })), ['capacidad', 'duracion']);
 var s3 = sol(d(2026,12,24), '09:00', '12:00'); s3.pasajeros = 1; s3.acompanantes = 0;
+var s4 = sol(d(2026,12,24), '09:00', '12:00'); s4.pasajeros = 3; s4.acompanantes = 2;
+igual('los acompañantes ocupan asiento', codigos(avisosSolicitud(s4, { hoy: d(2026,12,10), capacidad: 4, umbrales: U })), ['capacidad']);
 igual('horas sobre umbral', codigos(avisosSolicitud(s3, { hoy: d(2026,12,10), capacidad: 4, umbrales: U, horasConductor: { usadas: 31, comprometidas: 2.5, tope: 40 } })), ['horas']);
 igual('vehículo bloqueado', codigos(avisosSolicitud(s3, { hoy: d(2026,12,10), capacidad: 4, umbrales: U, vehiculoBloqueado: true })), ['vencimientos']);
 igual('sin capacidad registrada no avisa', codigos(avisosSolicitud(s3, { hoy: d(2026,12,10), capacidad: null, umbrales: U })), []);
@@ -77,6 +79,52 @@ igual('sin tope', estadoHoras({ usadas: 10, comprometidas: 0, tope: null }, 0.8)
 igual('km menor', validarCierreViaje(1000, 990) !== null, true);
 igual('km vacío', validarCierreViaje(1000, null) !== null, true);
 igual('km válido', validarCierreViaje(1000, 1017), null);
+
+// Línea de tiempo y choques
+igual('bloque mañana', horarioBloque('Mañana', d(2026,12,17)), { ini: 510, fin: 780 });
+igual('bloque tarde viernes', horarioBloque('Tarde', d(2026,12,18)), { ini: 840, fin: 990 });
+function it(clave, tipo, pat, con, uni, ini, fin) { return { clave: clave, tipo: tipo, patente: pat, conductor: con, unidad: uni, ini: aMinutos(ini), fin: aMinutos(fin), texto: clave }; }
+var bA = it('bA', 'bloque', 'V1', 'Ana', 'Social', '08:30', '13:00');
+igual('choque por conductor en otro vehículo', choquesDelDia([bA, it('s1', 'salida', 'V2', 'Ana', 'OLN', '12:00', '15:00')]).map(function (x) { return x.texto; }), ['Ana: bA coincide con s1, de 12:00 a 13:00.']);
+igual('choque por vehículo', choquesDelDia([bA, it('s1', 'salida', 'V1', 'Luis', 'OLN', '12:00', '15:00')]).length, 1);
+igual('misma unidad no choca', choquesDelDia([bA, it('s1', 'salida', 'V1', 'Ana', 'Social', '09:00', '11:00')]), []);
+igual('horarios contiguos no chocan', choquesDelDia([bA, it('s1', 'salida', 'V1', 'Ana', 'OLN', '13:00', '15:00')]), []);
+
+// Sugerencia de vehículo y conductor
+function veh(p, cap, x) { var v = { patente: p, tipo: 'Camioneta', capacidad: cap, operativo: true, bloqueado: false, mantencion: 'Al día' }; for (var k in (x || {})) v[k] = x[k]; return v; }
+function cond(n, hab, x) { var c = { nombre: n, patenteHabitual: hab, licenciaVencida: false, horas: { usadas: 4, comprometidas: 0, tope: 40 }, ultimoTermino: null }; for (var k in (x || {})) c[k] = x[k]; return c; }
+function pedido(s, r, pax, uni) { var x = sol(d(2026,12,17), s, r); x.pasajeros = pax; x.unidad = uni || 'OLN'; return x; }
+function pares(r) { return r.opciones.map(function (o) { return o.conductor + '/' + o.patente; }); }
+var V = [veh('V1', 4), veh('V2', 4)], C = [cond('Ana', 'V1'), cond('Luis', 'V2')];
+igual('prefiere vehículo habitual', pares(sugerirAsignacion(pedido('15:00', '16:00', 2), V, C, [], U)), ['Ana/V1', 'Luis/V2']);
+igual('evita el bloque ajeno', pares(sugerirAsignacion(pedido('09:00', '11:00', 2), V, C, [bA], U))[0], 'Luis/V2');
+igual('prefiere a quien ya atiende la unidad', sugerirAsignacion(pedido('09:00', '11:00', 2, 'Social'), V, C.slice().reverse(), [bA], U).opciones[0].conductor, 'Ana');
+var ocup = sugerirAsignacion(pedido('09:00', '11:00', 2), V, C, [it('s1', 'salida', 'V1', 'Ana', 'RSH', '10:00', '12:00')], U);
+igual('descarta ocupados', pares(ocup), ['Luis/V2']);
+igual('explica descartes', ocup.descartes.map(function (x) { return x.quien; }), ['V1', 'Ana']);
+igual('sin vehículo con capacidad', sugerirAsignacion(pedido('09:00', '11:00', 17), V, C, [], U).opciones, []);
+var conAc = pedido('09:00', '11:00', 3); conAc.acompanantes = 2;
+igual('sugerencia cuenta acompañantes', pares(sugerirAsignacion(conAc, [veh('V1', 4), veh('V3', 9)], [C[0]], [], U)), ['Ana/V3']);
+igual('descarta bloqueado y fuera de servicio', pares(sugerirAsignacion(pedido('09:00', '11:00', 2), [veh('V1', 4, { bloqueado: true }), veh('V2', 4, { operativo: false })], C, [], U)), []);
+igual('licencia vencida', pares(sugerirAsignacion(pedido('09:00', '11:00', 2), V, [cond('Ana', 'V1', { licenciaVencida: true }), C[1]], [], U)), ['Luis/V2']);
+igual('relega a quien supera el tope', pares(sugerirAsignacion(pedido('09:00', '11:00', 2), V, [cond('Ana', 'V1', { horas: { usadas: 41, comprometidas: 0, tope: 40 } }), C[1]], [], U))[0], 'Luis/V2');
+igual('relega descanso corto', sugerirAsignacion(pedido('07:00', '11:00', 2), V, [cond('Ana', 'V1', { ultimoTermino: new Date(2026, 11, 16, 23, 0) }), C[1]], [], U).opciones[1].reparos, ['Solo 8 h de descanso previo']);
+igual('capacidad sin registrar es reparo', sugerirAsignacion(pedido('09:00', '11:00', 2), [veh('V1', null)], [C[0]], [], U).opciones[0].reparos, ['Capacidad del vehículo sin registrar']);
+
+// Siguiente paso del conductor
+function paso(ahora, x) { var e = { ahora: aMinutos(ahora), finJornada: 1050, jornada: { entrada: '08:30' }, enCurso: null, salidas: [], bloques: [] }; for (var k in x) e[k] = x[k]; return siguientePaso(e); }
+var M = { i: 0, ini: 510, fin: 780 }, T = { i: 1, ini: 840, fin: 1050 };
+igual('paso: iniciar jornada', paso('08:20', { jornada: null, bloques: [M] }), { accion: 'entrada' });
+igual('paso: bloque', paso('08:40', { bloques: [T, M] }), { accion: 'bloque', i: 0 });
+igual('paso: bloque pasado se omite', paso('15:10', { bloques: [M, T] }), { accion: 'bloque', i: 1 });
+igual('paso: salida antes que bloque', paso('08:40', { bloques: [T], salidas: [{ id: 'S-1', ini: 600 }] }), { accion: 'salida', id: 'S-1' });
+igual('paso: en viaje', paso('10:00', { enCurso: { id: 'V' }, bloques: [T] }), { accion: 'llegar' });
+igual('paso: colación', paso('13:05', { bloques: [T] }), { accion: 'inicioColacion' });
+igual('paso: salida próxima antes que colación', paso('13:05', { salidas: [{ id: 'S-1', ini: 810 }] }), { accion: 'salida', id: 'S-1' });
+igual('paso: terminar colación', paso('13:40', { jornada: { entrada: '08:30', inicioColacion: '13:00' } }), { accion: 'finColacion' });
+igual('paso: sin nada pendiente', paso('10:00', {}), { accion: 'otro' });
+igual('paso: terminar jornada', paso('17:31', {}), { accion: 'terminar' });
+igual('paso: jornada cerrada', paso('18:00', { jornada: { entrada: '08:30', salida: '17:40' } }), { accion: 'fin' });
 
 // Utilidades
 igual('aMinutos', aMinutos('08:30'), 510);
