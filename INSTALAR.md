@@ -89,7 +89,7 @@ Todos los documentos nacen como **Borrador**. Revíselos antes de imprimir y fir
 tests/correr.sh
 ```
 
-Ejecuta las 117 pruebas de reglas, horas extras, mantención y vencimientos con JavaScriptCore de macOS.
+Ejecuta las 120 pruebas de reglas, horas extras, mantención y vencimientos con JavaScriptCore de macOS.
 
 ```bash
 python3 tests/construir-vista-previa.py

@@ -2647,7 +2647,7 @@ function sugerirAsignacion(sol, vehiculos, conductores, ocupacion, umbrales) {
         // Un término el mismo día es parte de la misma jornada, no un descanso entre jornadas
         if (isoFecha(c.ultimoTermino) !== isoFecha(sol.fecha) && d < u.descansoH) { p -= 50; objecion = true; reparos.push('Solo ' + String(d).replace('.', ',') + ' h de descanso previo'); }
       }
-      pares.push({ patente: v.patente, tipo: v.tipo, conductor: c.nombre, puntaje: Math.round(p), objecion: objecion, motivos: motivos, reparos: reparos });
+      pares.push({ patente: v.patente, tipo: v.tipo, conductor: c.nombre, puntaje: Math.round(p), objecion: objecion, licenciaOk: !lic, motivos: motivos, reparos: reparos });
     });
     if (sinLicencia.length) descartes.push({ quien: v.patente + ' con ' + sinLicencia.join(', '), motivo: 'la licencia no sirve para este vehículo, que exige ' + limpiarClases(v.aceptadas).split(', ').join(' o ') });
   });
@@ -3271,13 +3271,13 @@ function api_reemplazar(clave, patente, conductor) {
   return true;
 }
 
-/** Cubre con la mejor opción todo lo que puede resolverse sin mover otro programa ni exceder horas o descanso. */
+/** Cubre con la mejor opción todo lo que puede resolverse con licencia comprobada y sin mover otro programa ni exceder horas o descanso. */
 function api_cubrirTodo() {
   var us = exigir(COORD), u = umbrales(), fer = feriados(), avisos = {}, hechas = 0;
   var lista = _afectadas(u, fer);
   // Primero las salidas aprobadas, que ya están comprometidas con un solicitante; después los programas habituales
   lista.filter(function (a) { return a.tipo === 'salida'; }).concat(lista.filter(function (a) { return a.tipo === 'bloque'; })).forEach(function (a) {
-    var o = _opciones(a, u, fer).opciones.filter(function (x) { return !x.objecion; })[0];
+    var o = _opciones(a, u, fer).opciones.filter(function (x) { return !x.objecion && x.licenciaOk; })[0];
     if (!o) return;
     (avisos[o.conductor] = avisos[o.conductor] || []).push(_reemplazar(a, o.patente, o.conductor, u, us.correo));
     hechas++;
@@ -4360,7 +4360,8 @@ function modReemplazos(p) {
   Promise.all([llamar('api_reemplazos'), cargarListas()]).then(function (r) {
     var d = REEMPLAZOS = r[0], n = d.afectadas.length, coord = esCoord();
     insignia('reemplazos', n);
-    var claras = d.afectadas.filter(function (a) { return a.opciones.some(function (o) { return !o.objecion; }); }).length;
+    var claras = d.afectadas.filter(function (a) { return a.opciones.some(function (o) { return !o.objecion && o.licenciaOk; }); }).length;
+    var sinDato = d.afectadas.some(function (a) { return a.opciones.some(function (o) { return !o.licenciaOk; }); });
     var tarjetas = d.afectadas.map(function (a, i) {
       var o = a.opciones[0];
       return '<article class="cubrir"><div><b>' + esc(fechaCorta(a.fecha)) + ' · ' + hhmm(a.ini) + '–' + hhmm(a.fin) + '</b><span>' + esc(a.unidad) + (a.destino ? ', ' + esc(a.destino) : '') + (a.tipo === 'salida' ? ' (' + esc(a.clave) + ')' : '') + '</span><span class="etq mal">' + esc(a.motivo) + '</span></div>' +
@@ -4377,8 +4378,8 @@ function modReemplazos(p) {
         '<td>' + (coord ? '<button class="btn sec chico" onclick="deshacerReemplazo(\'' + esc(x.id) + '\',this)">Deshacer</button>' : '') + '</td></tr>';
     });
     pintar(p, '<div class="pila">' + seccion('Salidas por cubrir' + (n ? ' (' + n + ')' : ''), 'Programas de los próximos ' + d.dias + ' días y todas las salidas aprobadas que quedaron sin conductor o sin vehículo.',
-        n ? '<div class="pila" style="gap:10px">' + tarjetas + '</div>' : '<div class="alerta ok">Todo está cubierto.</div>',
-        coord && claras > 1 ? '<button class="btn" onclick="cubrirTodo(this)">Asignar ' + claras + ' sin observaciones</button>' : '') +
+        n ? (coord && sinDato ? '<p class="nota">Hay opciones con la licencia por registrar. Esas se asignan una por una, después de confirmarla.</p>' : '') + '<div class="pila" style="gap:10px">' + tarjetas + '</div>' : '<div class="alerta ok">Todo está cubierto.</div>',
+        coord && claras > 1 ? '<button class="btn" onclick="cubrirTodo(this)">Asignar ' + claras + ' con licencia comprobada</button>' : '') +
       '<div class="flujo">' + seccion('Ausencias', 'Vigentes y programadas. Quien está ausente no aparece en las sugerencias.', tabla(['Conductor', 'Tipo', 'Fechas', 'Estado', '<span class="sr">Acción</span>'], aus, 'No hay ausencias registradas.')) +
       seccion('Reemplazos asignados', 'Valen solo para ese día. La calendarización semanal no cambia.', tabla(['Día', 'Programa', 'En vez de', 'Va', '<span class="sr">Acción</span>'], hechos, 'No hay reemplazos asignados.')) + '</div>' +
       '<p class="nota">Al asignar se avisa por correo al conductor que cubre. Si es una salida aprobada, también al solicitante, y los documentos se redactan de nuevo. No se puede asignar a quien no tenga la licencia que exige el vehículo.</p></div>',
