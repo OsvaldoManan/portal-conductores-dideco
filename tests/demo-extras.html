@@ -1,0 +1,181 @@
+<!-- Solo para la demostración: elección de rol al entrar y recorrido guiado. No se instala en Apps Script.
+     Enlaces directos: ?rol=coordinacion|direccion|conductor|solicitante · ?recorrido=1 -->
+<style>
+.demo-barra{background:#1D2125;color:#fff;font-size:13px;display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;padding:6px 16px}
+.demo-barra>span{flex:1 1 auto} .demo-barra b{font-weight:600}
+.demo-barra button,.demo-barra a{background:none;border:0;color:#fff;font:inherit;font-weight:600;text-decoration:underline;text-underline-offset:3px;padding:8px 2px;cursor:pointer}
+.demo-barra button:hover,.demo-barra a:hover{color:#CBD8E6}
+.demo-barra :focus-visible{outline:2px solid #fff;outline-offset:2px}
+.roles{position:fixed;inset:0;z-index:70;background:var(--fondo);overflow:auto;padding:clamp(20px,5vh,56px) 20px 32px}
+.roles>div{max-width:980px;margin:0 auto;display:flex;flex-direction:column;gap:22px}
+.roles .marca{border:0;padding:0} .roles .marca img{mix-blend-mode:multiply}
+.roles h1{font-size:clamp(26px,4vw,36px);line-height:1.1;letter-spacing:-.02em;margin:0 0 8px;outline:0}
+.roles p{font-size:15.5px;color:var(--tinta2);margin:0;max-width:62ch}
+.roles .guia{display:flex;align-items:center;justify-content:space-between;gap:16px 28px;flex-wrap:wrap;background:var(--azul-osc);color:#fff;border-radius:14px;padding:22px 24px}
+.roles .guia h2{font-size:19px;margin:0 0 4px;font-weight:700} .roles .guia p{color:#DCE5EE;font-size:14.5px}
+.roles .guia button{background:#fff;color:var(--azul-osc);border:0;border-radius:10px;min-height:48px;padding:0 22px;font-weight:700;font-size:15px;cursor:pointer}
+.roles .guia button:hover{background:var(--azul-claro)}
+.roles h3{font-size:16px;margin:6px 0 -8px}
+.roles ul{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(215px,1fr));gap:14px}
+.roles li{display:flex}
+.roles li button{width:100%;text-align:left;background:#fff;border:1px solid var(--linea);border-radius:14px;padding:18px;display:flex;flex-direction:column;gap:6px;cursor:pointer;color:var(--tinta);transition:border-color .12s,box-shadow .12s}
+.roles li button:hover{border-color:var(--azul);box-shadow:0 6px 18px rgba(29,33,37,.08)}
+.roles li svg{width:30px;height:30px;color:var(--azul);margin-bottom:6px}
+.roles li b{font-size:16.5px} .roles li span{font-size:13.5px;color:var(--suave);line-height:1.45}
+.roles li em{font-style:normal;font-size:13.5px;font-weight:700;color:var(--azul);margin-top:auto;padding-top:8px}
+.roles :focus-visible{outline:2px solid var(--azul);outline-offset:3px} .roles .guia :focus-visible{outline-color:#fff}
+.roles footer{font-size:13px;color:var(--suave);display:flex;flex-wrap:wrap;gap:6px 18px}
+.guia-tapa{position:fixed;inset:0;z-index:60}
+.guia-foco{position:fixed;z-index:61;pointer-events:none;border-radius:12px;box-shadow:0 0 0 3px #fff,0 0 0 6px var(--azul),0 0 0 9999px rgba(18,24,31,.55)}
+.guia-foco.nada{box-shadow:0 0 0 9999px rgba(18,24,31,.55)}
+.guia-nota{position:fixed;z-index:62;width:min(370px,calc(100vw - 24px));background:#fff;border-radius:14px;padding:18px 20px;box-shadow:0 18px 50px rgba(0,0,0,.35)}
+.guia-nota h2{font-size:17.5px;font-weight:700;margin:4px 0 6px;outline:0} .guia-nota p{font-size:14.5px;color:var(--tinta2);line-height:1.5;margin:0}
+.guia-nota small{font-size:12.5px;font-weight:600;color:var(--suave)}
+.guia-nota .avance{height:4px;border-radius:9px;background:var(--linea2);margin:14px 0 12px;overflow:hidden} .guia-nota .avance i{display:block;height:100%;background:var(--azul)}
+.guia-nota div.bot{display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between} .guia-nota .btn{min-height:44px}
+@media (max-width:600px){.guia-nota{left:12px!important;right:12px;width:auto}}
+</style>
+<script>
+(function () {
+  var ROLES = {
+    coordinacion: ['Coordinación', 'coordinacion.dideco@munirengo.cl', 'Administra la flota: aprueba salidas, asigna vehículo y conductor, y resuelve ausencias.', '<path d="M4 5h16v11H4zM9 20h6M12 16v4M8 12V9M12 12V8M16 12v-2"/>'],
+    direccion: ['Dirección', 'director.dideco@munirengo.cl', 'Ve todo el portal en solo lectura y da el visto bueno a las solicitudes urgentes.', '<path d="M5 3h10l4 4v14H5zM14 3v5h5M8.5 14.5l2.5 2.5 4.5-5"/>'],
+    conductor: ['Conductor', 'pedro.munoz@munirengo.cl', 'Desde el celular marca su jornada, inicia y cierra viajes, y reporta novedades.', '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/><path d="M3.5 10.5 9.6 11M20.5 10.5 14.4 11M12 14.5V21"/>'],
+    solicitante: ['Solicitante', 'funcionaria@munirengo.cl', 'Cualquier funcionaria o funcionario que pide un vehículo y sigue su solicitud.', '<path d="M4 4h16v16H4zM8 9h8M8 13h8M8 17h4"/>']
+  };
+  var q = new URLSearchParams(location.search), barra = document.getElementById('sim'), tapa, foco, nota, objetivo, paso;
+
+  function verComo(correo, nombre) {
+    SIM.usuario = correo;
+    FLOTA_CACHE = CONDUCTORES_CACHE = null; RECUERDO = {}; LISTO = {}; PESTANA_C = 'hoy';
+    document.querySelectorAll('.velo,.tostada').forEach(function (x) { x.remove(); });
+    $app.innerHTML = '<div class="cargando">Cargando…</div>';
+    barra.querySelector('b').textContent = nombre;
+    window.scrollTo(0, 0);
+    iniciar();
+  }
+  function elegir() {
+    if (document.querySelector('.roles')) return;
+    var d = document.createElement('div');
+    d.className = 'roles'; d.setAttribute('role', 'dialog'); d.setAttribute('aria-modal', 'true'); d.setAttribute('aria-labelledby', 'roles-t');
+    d.innerHTML = '<div><div class="marca"><img alt="" src="data:image/png;base64,' + LOGO_ESCUDO_COLOR + '"><div><span>Ilustre Municipalidad de Rengo</span><b>DIDECO · Flota y conductores</b></div></div>' +
+      '<header><h1 id="roles-t" tabindex="-1">Demostración del Portal de Conductores</h1><p>Todo lo que verá es de ejemplo: nombres, solicitudes y horarios. Puede tocar lo que quiera, porque nada se guarda ni se envía.</p></header>' +
+      '<section class="guia"><div><h2>Siga una salida de principio a fin</h2><p>Nueve pasos: llega un pedido, se asigna, el conductor se enferma y otro la cubre.</p></div><button type="button" data-guia>Comenzar el recorrido</button></section>' +
+      '<h3>O entre directamente como</h3><ul>' + Object.keys(ROLES).map(function (k) {
+        var r = ROLES[k];
+        return '<li><button type="button" data-rol="' + k + '"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + r[3] + '</svg><b>' + r[0] + '</b><span>' + r[2] + '</span><em>Entrar</em></button></li>';
+      }).join('') + '</ul><footer><a href="index.html">Volver al ingreso</a><a href="presentacion.html">Conocer el proyecto</a></footer></div>';
+    document.body.appendChild(d);
+    document.getElementById('app').inert = true;
+    d.querySelector('h1').focus();
+    d.querySelector('[data-guia]').onclick = reiniciar;
+    d.querySelectorAll('[data-rol]').forEach(function (b) { b.onclick = function () { cerrarRoles(); verComo(ROLES[b.dataset.rol][1], ROLES[b.dataset.rol][0]); }; });
+  }
+  function cerrarRoles() { var d = document.querySelector('.roles'); if (d) d.remove(); document.getElementById('app').inert = false; }
+  /** El recorrido parte siempre de los datos originales, por eso recarga la página. */
+  function reiniciar() { location.search = '?recorrido=1'; }
+
+  // ----- Recorrido -----
+  function espera(ms) { return new Promise(function (ok) { setTimeout(ok, ms); }); }
+  async function hasta(f, ms) {
+    for (var t = 0; t < (ms || 5000); t += 80) { var x = f(); if (x) return x; await espera(80); }
+    return null;
+  }
+  function uno(s) { return function () { return document.querySelector(s); }; }
+  function listo(m) { return function () { var p = document.getElementById('principal'); return p && MOD === m && p.dataset.listo === m && p; }; }
+  function conTexto(s, t) { return function () { return Array.prototype.filter.call(document.querySelectorAll(s), function (x) { return x.textContent.indexOf(t) >= 0; })[0]; }; }
+  var ID = 'S-004', caso = {};
+  function salida() { return buscar('Solicitudes', 'id', ID); }
+  var PASOS = [
+    { t: 'Así parte el día', x: 'La coordinación abre el portal y ve de inmediato cuántos vehículos están operativos, qué salidas hay y qué necesita atención.', ir: async function () { await hasta(listo('inicio')); }, el: uno('.kpis') },
+    { t: 'Cada vehículo, hora por hora', x: 'Una fila por vehículo. Los espacios vacíos están libres y los choques de horario se marcan en rojo.', el: uno('.lt') },
+    { t: 'Llega un pedido', x: 'Desarrollo Económico necesita ir a Rancagua. El portal ya revisó la anticipación, la capacidad y las horas.', ir: async function () { FILTRO_SOL = 'Pendiente'; ir('solicitudes'); await hasta(listo('solicitudes')); }, el: conTexto('.tabla tr', ID) },
+    { t: 'El portal propone quién va', x: 'Compara vehículos, horarios, horas extras y ausencias. Explica por qué recomienda cada opción y la coordinación decide.', ir: async function () { verSolicitud(ID); await hasta(uno('#a-sug .sug')); }, el: uno('#a-sug') },
+    { t: 'Los documentos salen redactados', x: 'Al aprobar, quedan en borrador los formularios que corresponden. Como el destino está fuera de la comuna, incluye el cometido.', ir: async function () {
+      document.querySelector('#a-sug button[data-i]').click(); await espera(500);
+      document.querySelector('#a-aprobar').click(); await hasta(conTexto('.modal h2', 'aprobada'));
+      caso = { conductor: salida().conductor, fecha: isoFecha(fechaDe(salida().fecha)) }; }, el: uno('.modal') },
+    { t: 'El conductor se enferma', x: function () { return 'La salida quedó a cargo de ' + caso.conductor + ', que avisa que no podrá ir. La coordinación registra la ausencia con su tipo y sus fechas.'; }, ir: async function () {
+      cerrarModal(); registrarAusencia(); var f = document.querySelector('#fau');
+      f.conductor.value = caso.conductor; f.tipo.value = 'Licencia médica'; f.desde.value = f.hasta.value = caso.fecha; }, el: uno('.modal') },
+    { t: 'Nada queda sin cubrir', x: 'El portal encuentra las salidas afectadas y propone un reemplazo para cada una. Esta es la de Rancagua.', ir: async function () {
+      document.querySelector('#au-ok').click(); await hasta(function () { return listo('reemplazos')() && conTexto('.cubrir', ID)(); }); }, el: conTexto('.cubrir', ID) },
+    { t: 'Al conductor le llega al celular', x: function () { return caso.nuevo + ' ya ve la salida en su teléfono. También recibió un correo, igual que quien la pidió.'; }, ir: async function () {
+      var b = conTexto('.cubrir', ID)().querySelector('.acc .btn'); b.click();
+      await hasta(function () { return salida().conductor !== caso.conductor; });
+      caso.nuevo = salida().conductor;
+      await hasta(function () { return !conTexto('.cubrir', ID)(); }); await espera(300); // que termine de actualizarse antes de cambiar de rol
+      verComo(buscar('Conductores', 'nombre', caso.nuevo).correo, 'Conductor'); await hasta(conTexto('#c-cuerpo .tarjeta', 'Rancagua')); }, el: conTexto('#c-cuerpo .tarjeta', 'Rancagua') },
+    { t: 'Un solo botón para cada momento', x: 'El conductor no busca en menús: el botón grande cambia según lo que toca, desde marcar la entrada hasta registrar la llegada.', el: uno('#c-cuerpo section') }
+  ];
+
+  /** En pantallas angostas el menú queda fijo arriba y taparía lo que se muestra. */
+  function tope(el) { var m = document.querySelector('.lateral'); return m && innerWidth <= 900 && !el.closest('.velo') ? m.offsetHeight + 8 : 8; }
+  function ubicar() {
+    if (!nota) return;
+    var el = objetivo && objetivo(), W = innerWidth, H = innerHeight, r = el && el.getBoundingClientRect();
+    foco.classList.toggle('nada', !r);
+    if (!r) { foco.style.cssText = 'left:50%;top:50%;width:0;height:0'; nota.style.left = Math.max(12, (W - nota.offsetWidth) / 2) + 'px'; nota.style.top = Math.max(12, (H - nota.offsetHeight) / 2) + 'px'; return; }
+    var m = 6, izq = Math.max(8, r.left - m), arr = Math.max(tope(el), r.top - m), der = Math.min(W - 8, r.right + m), aba = Math.min(H - 8, r.bottom + m);
+    foco.style.cssText = 'left:' + izq + 'px;top:' + arr + 'px;width:' + Math.max(0, der - izq) + 'px;height:' + Math.max(0, aba - arr) + 'px';
+    var w = nota.offsetWidth, h = nota.offsetHeight, x = Math.min(Math.max(12, izq), W - w - 12), y;
+    if (aba + 16 + h <= H - 8) y = aba + 16;
+    else if (arr - 16 - h >= 8) y = arr - 16 - h;
+    else if (der + 16 + w <= W - 8) { x = der + 16; y = Math.min(arr, H - h - 12); }
+    else if (izq - 16 - w >= 8) { x = izq - 16 - w; y = Math.min(arr, H - h - 12); }
+    else { x = W - w - 12; y = H - h - 12; }
+    nota.style.left = x + 'px'; nota.style.top = Math.max(8, y) + 'px';
+  }
+  async function mostrar(n) {
+    var p = PASOS[n], boton = nota.querySelector('[data-sig]');
+    if (boton) { boton.disabled = true; boton.textContent = 'Un momento…'; }
+    try { if (p.ir) await p.ir(); } catch (e) { console.error(e); return fin(true); }
+    if (!nota) return; // salió mientras cargaba
+    paso = n; objetivo = p.el;
+    var el = objetivo();
+    if (el) {
+      var alto = el.getBoundingClientRect().height, cabe = alto + nota.offsetHeight + 60 < innerHeight;
+      el.scrollIntoView({ block: cabe ? 'center' : 'start' });
+      if (!cabe) { var v = el.closest('.velo'); (v || window).scrollBy(0, -tope(el) - 16); }
+    }
+    nota.innerHTML = '<small>Paso ' + (n + 1) + ' de ' + PASOS.length + '</small><h2 tabindex="-1">' + p.t + '</h2><p>' + esc(typeof p.x === 'function' ? p.x() : p.x) + '</p><div class="avance"><i style="width:' + ((n + 1) / PASOS.length * 100) + '%"></i></div>' +
+      '<div class="bot"><button type="button" class="btn sec" data-salir>Salir</button><button type="button" class="btn" data-sig>' + (n === PASOS.length - 1 ? 'Terminar' : 'Siguiente') + '</button></div>';
+    nota.querySelector('[data-salir]').onclick = salir;
+    nota.querySelector('[data-sig]').onclick = function () { if (n === PASOS.length - 1) fin(); else mostrar(n + 1); };
+    ubicar(); nota.querySelector('h2').focus({ preventScroll: true });
+  }
+  function fin(error) {
+    objetivo = null;
+    nota.innerHTML = '<h2 tabindex="-1">' + (error ? 'El recorrido se interrumpió' : 'Eso es el portal en un caso real') + '</h2><p>' + (error ? 'Puede empezarlo de nuevo o explorar por su cuenta.' : 'Pedir, asignar, documentar y reemplazar en el mismo lugar, con registro de quién hizo cada cosa.') + '</p><div class="bot" style="margin-top:16px;flex-direction:column">' +
+      '<button type="button" class="btn" data-exp>Explorar por mi cuenta</button>' + (error ? '<button type="button" class="btn sec" data-otra>Empezar de nuevo</button>' : '<a class="btn sec" style="text-align:center;text-decoration:none;display:grid;place-items:center" href="presentacion.html">Conocer el proyecto</a>') + '</div>';
+    nota.querySelector('[data-exp]').onclick = function () { salir(); elegir(); };
+    if (error) nota.querySelector('[data-otra]').onclick = reiniciar;
+    ubicar(); nota.querySelector('h2').focus({ preventScroll: true });
+  }
+  function salir() {
+    [tapa, foco, nota].forEach(function (x) { x.remove(); }); nota = null;
+    document.getElementById('app').inert = false;
+    history.replaceState(null, '', location.pathname);
+  }
+  function recorrer() {
+    tapa = document.createElement('div'); foco = document.createElement('div'); nota = document.createElement('div');
+    tapa.className = 'guia-tapa'; foco.className = 'guia-foco nada'; nota.className = 'guia-nota';
+    nota.setAttribute('role', 'dialog'); nota.setAttribute('aria-label', 'Recorrido guiado'); nota.innerHTML = '<p>Preparando el recorrido…</p>';
+    document.body.append(tapa, foco, nota);
+    document.getElementById('app').inert = true;
+    ubicar();
+    addEventListener('resize', ubicar); addEventListener('scroll', ubicar, true);
+    new MutationObserver(ubicar).observe(document.body, { childList: true, subtree: true });
+    mostrar(0);
+  }
+  // Escape sale del recorrido antes de que cierre la ventana que se está mostrando
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && nota) { e.stopImmediatePropagation(); salir(); } }, true);
+
+  barra.querySelector('[data-cambiar]').onclick = elegir;
+  barra.querySelector('[data-guia]').onclick = reiniciar;
+  var r = ROLES[q.get('rol')];
+  if (q.has('recorrido')) recorrer();
+  else if (r) verComo(r[1], r[0]);
+  else elegir();
+})();
+</script>
