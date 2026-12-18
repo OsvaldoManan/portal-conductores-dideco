@@ -25,4 +25,17 @@ Plataforma para coordinar la flota y los conductores de la Dirección de Desarro
 | `docs/` | Diseño y plan de la plataforma |
 | `INSTALAR.md` | Instalación paso a paso en la cuenta institucional |
 
-Los nombres de personas y las patentes de esta copia son de ejemplo. Los datos reales se cargan en la planilla al instalar.
+## Autoría
+
+Creado por **Osvaldo Mañán Arce** · omanan@munirengo.cl
+
+Administrador Público, Licenciado en Ciencias Políticas, Universidad de Talca.
+
+- Doctorado (c) en Procesos e Instituciones Políticas, Universidad Adolfo Ibáñez
+- Diplomado en Gerencia Pública Estratégica, Universidad de Chile
+- Diplomado en Innovación y Transformación Digital, Universidad de Chile
+- Diplomado en Acción Climática, Universidad de Valparaíso
+
+## Datos de ejemplo
+
+Los nombres de conductores y las patentes de esta copia son de ejemplo. Los datos reales se cargan en la planilla al instalar.
