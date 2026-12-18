@@ -23,12 +23,11 @@ barra = """
   </select>
 </div>
 <script>
-document.getElementById('sim-u').onchange = function () { SIM.usuario = this.value; $app.innerHTML = ''; iniciar(); };
+document.getElementById('sim-u').onchange = function () { SIM.usuario = this.value; $app.innerHTML = ''; FLOTA_CACHE = CONDUCTORES_CACHE = null; RECUERDO = {}; iniciar(); };
 </script>"""
 
 html = html.replace('<meta charset="utf-8">', '<meta charset="utf-8">\n  <meta name="viewport" content="width=device-width, initial-scale=1">')
-html = html.replace('<script>var USUARIO = <?!= usuario ?>;</script>',
-    '<script>' + simulador + '\n' + servidor + '\ninstalarSimulado();\nvar USUARIO = usuarioActual();</script>' + barra)
+html = html.replace('<body>', '<body><script>' + simulador + '\n' + servidor + '\ninstalarSimulado();</script>' + barra, 1)
 assert '<?' not in html, 'quedó una etiqueta de plantilla sin reemplazar'
 (base / 'tests' / 'vista-previa.html').write_text(html, encoding='utf-8')
 print('tests/vista-previa.html', len(html) // 1024, 'KB')

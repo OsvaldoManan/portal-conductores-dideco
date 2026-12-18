@@ -12,6 +12,7 @@ function _hojaSim(nombre) {
     getLastRow: function () { return datos.length; },
     getLastColumn: function () { return datos.reduce(function (m, f) { return Math.max(m, f.length); }, 0); },
     getMaxRows: function () { return Math.max(1000, datos.length); },
+    getDataRange: function () { return h.getRange(1, 1, Math.max(1, h.getLastRow()), Math.max(1, h.getLastColumn())); },
     setFrozenRows: function () { return h; },
     appendRow: function (fila) { datos.push(fila.slice()); return h; },
     deleteRow: function (n) { datos.splice(n - 1, 1); },

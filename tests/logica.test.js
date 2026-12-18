@@ -111,6 +111,23 @@ igual('relega a quien supera el tope', pares(sugerirAsignacion(pedido('09:00', '
 igual('relega descanso corto', sugerirAsignacion(pedido('07:00', '11:00', 2), V, [cond('Ana', 'V1', { ultimoTermino: new Date(2026, 11, 16, 23, 0) }), C[1]], [], U).opciones[1].reparos, ['Solo 8 h de descanso previo']);
 igual('capacidad sin registrar es reparo', sugerirAsignacion(pedido('09:00', '11:00', 2), [veh('V1', null)], [C[0]], [], U).opciones[0].reparos, ['Capacidad del vehículo sin registrar']);
 
+// Ausencias
+var AU = [{ id: 'A-001', conductor: 'Ana', desde: d(2026,12,17), hasta: d(2026,12,18), jornada: 'Todo el día' }, { id: 'A-002', conductor: 'Luis', desde: d(2026,12,17), hasta: d(2026,12,17), jornada: 'Mañana' }];
+function aus(n, f, a, b) { var x = ausenciaEn(AU, n, f, { ini: aMinutos(a), fin: aMinutos(b) }); return x && x.id; }
+igual('ausente primer día', aus('Ana', d(2026,12,17), '09:00', '11:00'), 'A-001');
+igual('ausente último día', aus('Ana', d(2026,12,18), '09:00', '11:00'), 'A-001');
+igual('presente al volver', aus('Ana', d(2026,12,19), '09:00', '11:00'), null);
+igual('ausente media jornada', aus('Luis', d(2026,12,17), '09:00', '11:00'), 'A-002');
+igual('presente en la otra media jornada', aus('Luis', d(2026,12,17), '14:00', '17:30'), null);
+igual('salida que cruza la media jornada', aus('Luis', d(2026,12,17), '12:00', '16:00'), 'A-002');
+igual('ausencia al revés', validarAusencia({ conductor: 'Ana', desde: d(2026,12,20), hasta: d(2026,12,19), jornada: 'Tarde' }, []) !== null, true);
+igual('ausencia repetida', validarAusencia({ conductor: 'Ana', desde: d(2026,12,18), hasta: d(2026,12,22), jornada: 'Todo el día' }, AU) !== null, true);
+igual('otra media jornada es válida', validarAusencia({ conductor: 'Luis', desde: d(2026,12,17), hasta: d(2026,12,17), jornada: 'Tarde' }, AU), null);
+igual('no sugiere a un ausente', pares(sugerirAsignacion(pedido('09:00', '11:00', 2), V, [cond('Ana', 'V1', { ausente: true }), C[1]], [], U)), ['Luis/V2']);
+var conAct = pedido('09:00', '11:00', 2); conAct.conductorActual = 'Luis'; conAct.patenteActual = 'V2';
+igual('reemplazo de vehículo conserva al conductor', pares(sugerirAsignacion(conAct, [V[0], veh('V2', 4, { operativo: false })], C, [], U))[0], 'Luis/V1');
+igual('marca objeción si hay que mover un programa', sugerirAsignacion(pedido('09:00', '11:00', 2), [V[0]], [C[0]], [bA], U).opciones[0].objecion, true);
+
 // Siguiente paso del conductor
 function paso(ahora, x) { var e = { ahora: aMinutos(ahora), finJornada: 1050, jornada: { entrada: '08:30' }, enCurso: null, salidas: [], bloques: [] }; for (var k in x) e[k] = x[k]; return siguientePaso(e); }
 var M = { i: 0, ini: 510, fin: 780 }, T = { i: 1, ini: 840, fin: 1050 };
