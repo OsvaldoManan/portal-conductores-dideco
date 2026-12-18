@@ -39,6 +39,7 @@ function vistaCoordinacion() {
     '<div class="pie-lateral">' + (SESION.logoContigo ? '<img alt="Logo Contigo Rengo" src="data:image/png;base64,' + SESION.logoContigo + '">' : '') +
     '<b>' + esc(SESION.usuario.perfil) + ' DIDECO</b><span>' + esc(SESION.usuario.nombre) + '<br>' + esc(SESION.usuario.correo) + '</span>' +
     (SESION.usuario.perfil === 'Dirección' ? '<span>Acceso de lectura, con visto bueno para solicitudes urgentes.</span>' : '') + '</div>' +
+    '<p class="credito">Creado por <b>Osvaldo Mañán Arce</b><br><a href="mailto:omanan@munirengo.cl" target="_blank">omanan@munirengo.cl</a></p>' +
     '</aside><main class="principal" id="principal"></main></div>';
   $app.querySelectorAll('.menu button').forEach(function (b) { b.onclick = function () { ir(b.dataset.m); }; });
   cargarListas().catch(function () {}).then(function () { ir('inicio'); });
