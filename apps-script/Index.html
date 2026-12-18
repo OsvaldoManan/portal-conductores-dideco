@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <base target="_top">
+  <meta charset="utf-8">
+  <?!= incluir('Estilos'); ?>
+</head>
+<body>
+  <div id="app"><div class="cargando">Cargando el Portal de Conductores DIDECO…</div></div>
+  <script>var USUARIO = <?!= usuario ?>;</script>
+  <?!= incluir('Cliente'); ?>
+  <?!= incluir('VistaSolicitud'); ?>
+  <?!= incluir('VistaConductor'); ?>
+  <?!= incluir('VistaCoordinacion'); ?>
+  <script>iniciar();</script>
+</body>
+</html>

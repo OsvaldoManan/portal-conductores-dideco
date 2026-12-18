@@ -1,0 +1,630 @@
+<script>
+/* Portal de coordinación (escritorio), según el diseño «Portal integrado DIDECO».
+   La Dirección ve lo mismo en solo lectura, más el visto bueno. */
+var GRUPOS = [
+  ['Operación', [
+    ['inicio', 'Inicio', 'Resumen del día, alertas y próximos hitos.'],
+    ['calendario', 'Calendarización semanal', 'Salidas por programa, jornada y conductor.'],
+    ['solicitudes', 'Requerimientos de salida', 'Pedidos de los funcionarios: anticipación, disponibilidad y documentos.']]],
+  ['Flota', [
+    ['flota', 'Vehículos', 'Patentes asignadas a DIDECO, estado, ubicación y vencimientos.'],
+    ['mantencion', 'Mantención', 'Plan por kilometraje y tiempo, órdenes de trabajo y reparaciones.'],
+    ['bitacora', 'Bitácoras', 'Registro diario del conductor y folios mensuales.']]],
+  ['Personas', [
+    ['conductores', 'Conductores', 'Cuentas, vehículo habitual y programas atendidos.'],
+    ['horas', 'Alertas de horas', 'Horas que exigirá cada salida a conductores y acompañantes.'],
+    ['jornada', 'Horas extras', 'Horas diurnas, nocturnas y jornadas del mes.']]],
+  ['Documentos', [
+    ['documentos', 'Documentos', 'Formularios oficiales que el portal completa solo.'],
+    ['automatizacion', 'Automatización', 'Reglas, activadores, configuración y registro de actividad.']]]
+];
+var INFO = {};
+GRUPOS.forEach(function (g) { g[1].forEach(function (m) { INFO[m[0]] = { label: m[1], desc: m[2] }; }); });
+
+var MOD = 'inicio', SEMANA = null, MES = mesIso(), FILTRO_SOL = 'Pendiente', FILTRO_FLOTA = 'Todos', CHOFER_BIT = null, FILTRO_DOC = null;
+var SOLICITUDES = [], FLOTA_CACHE = null, CONDUCTORES_CACHE = null, VIAJES_CACHE = null, MANT = null;
+var COLORES = ['#2C4A6B', '#5B4A7A', '#22583C', '#7A4E00', '#8A2C1F', '#3D5A4A', '#4A4F57', '#6B3A4A'];
+
+function esCoord() { return SESION.usuario.perfil === 'Coordinación'; }
+
+function vistaCoordinacion() {
+  $app.innerHTML = '<div class="escritorio"><aside class="lateral" aria-label="Secciones del portal">' +
+    '<div class="marca"><img alt="Escudo de la Ilustre Municipalidad de Rengo" src="data:image/png;base64,' + SESION.logo + '"><div><span>Ilustre Municipalidad de Rengo</span><b>DIDECO · Flota y conductores</b></div></div>' +
+    '<nav class="menu">' + GRUPOS.map(function (g) {
+      return '<div class="grupo"><span>' + g[0] + '</span>' + g[1].map(function (m) {
+        return '<button type="button" data-m="' + m[0] + '"><span>' + m[1] + '</span><span class="insignia" id="ins-' + m[0] + '" hidden></span></button>';
+      }).join('') + '</div>';
+    }).join('') + '</nav>' +
+    '<div class="pie-lateral">' + (SESION.logoContigo ? '<img alt="Logo Contigo Rengo" src="data:image/png;base64,' + SESION.logoContigo + '">' : '') +
+    '<b>' + esc(SESION.usuario.perfil) + ' DIDECO</b><span>' + esc(SESION.usuario.nombre) + '<br>' + esc(SESION.usuario.correo) + '</span>' +
+    (SESION.usuario.perfil === 'Dirección' ? '<span>Acceso de lectura, con visto bueno para solicitudes urgentes.</span>' : '') + '</div>' +
+    '</aside><main class="principal" id="principal"></main></div>';
+  $app.querySelectorAll('.menu button').forEach(function (b) { b.onclick = function () { ir(b.dataset.m); }; });
+  cargarListas().catch(function () {}).then(function () { ir('inicio'); });
+}
+
+function ir(m) {
+  MOD = m;
+  $app.querySelectorAll('.menu button').forEach(function (b) {
+    var on = b.dataset.m === m;
+    b.classList.toggle('activo', on);
+    if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+  });
+  var p = document.getElementById('principal');
+  p.innerHTML = cab() + '<div class="cargando">Cargando…</div>';
+  window.scrollTo(0, 0);
+  ({ inicio: modInicio, calendario: modCalendario, solicitudes: modSolicitudes, flota: modFlota, mantencion: modMantencion,
+    bitacora: modBitacora, conductores: modConductores, horas: modHoras, jornada: modJornada, documentos: modDocumentos,
+    automatizacion: modAutomatizacion })[m](p);
+}
+function recargar() { ir(MOD); }
+
+/** Encabezado de cada sección: fecha y semana, título, descripción y acciones. */
+function cab(acciones, desc) {
+  var h = new Date();
+  var t = h.toLocaleDateString('es-CL', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  return '<header class="cabecera"><div><span class="fecha-cab">' + t.charAt(0).toUpperCase() + t.slice(1) + ' · Semana ' + semanaIso(h) + '</span>' +
+    '<h1>' + esc(INFO[MOD].label) + '</h1><p>' + (desc || esc(INFO[MOD].desc)) + '</p></div>' +
+    '<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">' + (acciones || '') +
+    '<button class="btn sec" onclick="ir(\'documentos\')">Documentos del mes</button><button class="btn" onclick="nuevaSolicitud()">Nueva solicitud de salida</button></div></header>';
+}
+function pintar(p, html, acciones, desc) { p.innerHTML = cab(acciones, desc) + html; }
+function semanaIso(d) {
+  var t = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
+  var dia = t.getUTCDay() || 7; t.setUTCDate(t.getUTCDate() + 4 - dia);
+  return Math.ceil(((t - new Date(Date.UTC(t.getUTCFullYear(), 0, 1))) / 86400000 + 1) / 7);
+}
+function nuevaSolicitud() {
+  modal('<h2>Nueva solicitud de salida</h2>' + htmlFormularioSolicitud() + '<div class="acciones"><button class="btn sec" onclick="cerrarModal()">Cerrar</button></div>', function (m) {
+    montarFormularioSolicitud(m, function () { if (MOD === 'solicitudes' || MOD === 'inicio' || MOD === 'calendario') setTimeout(recargar, 300); });
+  });
+}
+function selectorMes(fn) { return '<input class="in" type="month" value="' + MES + '" style="width:auto" onchange="MES=this.value;' + fn + '()" aria-label="Mes">'; }
+function insignia(m, n) { var el = document.getElementById('ins-' + m); if (el) { el.hidden = !n; el.textContent = n; } }
+function fallaEn(p) { return function (e) { p.innerHTML = cab() + '<div class="alerta alta">' + esc(e && e.message ? e.message : e) + '</div>'; }; }
+
+function cargarListas() {
+  if (FLOTA_CACHE && CONDUCTORES_CACHE) return Promise.resolve();
+  return Promise.all([llamar('api_flota'), llamar('api_conductores')]).then(function (r) { FLOTA_CACHE = r[0]; CONDUCTORES_CACHE = r[1]; });
+}
+function colorDe(nombre) {
+  var i = (CONDUCTORES_CACHE || []).map(function (c) { return c.nombre; }).indexOf(nombre);
+  if (i < 0) { i = 0; String(nombre || '').split('').forEach(function (ch) { i += ch.charCodeAt(0); }); }
+  return COLORES[i % COLORES.length];
+}
+function iniciales(n) { return String(n || '?').split(/\s+/).slice(0, 2).map(function (x) { return x.charAt(0); }).join('').toUpperCase(); }
+function corto(n) { return String(n || '').split(/\s+/).slice(0, 2).join(' '); }
+function circulo(n, grande) { return '<span class="ini' + (grande ? ' g' : '') + '" aria-hidden="true" style="background:' + colorDe(n) + '">' + esc(iniciales(n)) + '</span>'; }
+function habitualDe(n) { var c = (CONDUCTORES_CACHE || []).filter(function (x) { return x.nombre === n; })[0]; return c ? c.patenteHabitual : ''; }
+function seccion(titulo, sub, cuerpo, extra, clase) {
+  return '<section class="tarjeta' + (clase ? ' ' + clase : '') + '"><div class="tit"><div><h2>' + titulo + '</h2>' + (sub ? '<span class="suave">' + sub + '</span>' : '') + '</div>' + (extra || '') + '</div>' + cuerpo + '</section>';
+}
+function tabla(cabeceras, filas, vacio) {
+  if (!filas.length) return '<div class="vacio">' + (vacio || 'Sin registros.') + '</div>';
+  return '<div class="contenedor-tabla"><table class="tabla"><thead><tr>' + cabeceras.map(function (c) { return '<th scope="col">' + c + '</th>'; }).join('') + '</tr></thead><tbody>' + filas.join('') + '</tbody></table></div>';
+}
+function chips(opciones, actual, accion) {
+  return '<div class="chips" role="group">' + opciones.map(function (o) {
+    var v = o[0], t = o[1];
+    return '<button type="button" class="chip' + (v === actual ? ' activo' : '') + '" aria-pressed="' + (v === actual) + '" onclick="' + accion.replace('$', esc(JSON.stringify(v)).replace(/"/g, '&quot;')) + '">' + t + '</button>';
+  }).join('') + '</div>';
+}
+
+/** Formulario genérico: campos [{k, l, t:'text|number|date|select|textarea', o:[opciones], ayuda}] */
+function campos(lista, v) {
+  v = v || {};
+  return '<div class="rejilla r2" style="gap:0 12px">' + lista.map(function (c) {
+    var val = v[c.k] === undefined || v[c.k] === null ? '' : v[c.k];
+    if (c.t === 'date') val = String(val).slice(0, 10);
+    var ctl = c.t === 'select'
+      ? '<select class="in" name="' + c.k + '">' + c.o.map(function (o) { return '<option' + (String(o) === String(val) ? ' selected' : '') + '>' + esc(o) + '</option>'; }).join('') + '</select>'
+      : c.t === 'textarea' ? '<textarea class="in" name="' + c.k + '">' + esc(val) + '</textarea>'
+      : '<input class="in" name="' + c.k + '" type="' + (c.t || 'text') + '" value="' + esc(val) + '">';
+    return '<label class="campo"' + (c.t === 'textarea' ? ' style="grid-column:1/-1"' : '') + '>' + esc(c.l) + (c.ayuda ? '<small>' + esc(c.ayuda) + '</small>' : '') + ctl + '</label>';
+  }).join('') + '</div>';
+}
+function editar(titulo, lista, valores, guardar) {
+  modal('<h2>' + titulo + '</h2><form id="fed">' + campos(lista, valores) + '</form><div class="acciones"><button class="btn sec" onclick="cerrarModal()">Cancelar</button>' +
+    (esCoord() && guardar ? '<button class="btn" id="ed-ok">Guardar</button>' : '') + '</div>', function (m) {
+    var ok = m.querySelector('#ed-ok');
+    if (!ok) { m.querySelectorAll('.in').forEach(function (i) { i.disabled = true; }); return; }
+    ok.onclick = function () { conBoton(ok, guardar(datosDe(m.querySelector('#fed')))).then(function () { cerrarModal(); tostada('Guardado.'); FLOTA_CACHE = null; CONDUCTORES_CACHE = null; cargarListas().then(recargar); }); };
+  });
+}
+
+// ================= OPERACIÓN =================
+
+function modInicio(p) {
+  llamar('api_inicio').then(function (d) {
+    var c = d.cifras;
+    insignia('solicitudes', c.pendientes); insignia('documentos', c.borradores); insignia('horas', c.alertasHoras);
+    var man = d.hoyCal.filter(function (b) { return b.bloque === 'Mañana'; }), tar = d.hoyCal.filter(function (b) { return b.bloque !== 'Mañana'; });
+    var disp = c.flota ? Math.round(c.operativas / c.flota * 100) : 0;
+    var kpis = '<div class="kpis">' +
+      kpi('Disponibilidad de flota', disp + '%', c.operativas + ' de ' + c.flota + ' vehículos operativos, ' + c.mantProgramar + ' con mantención por programar', 'flota') +
+      kpi('Salidas programadas hoy', d.hoyCal.length + d.salidasHoy.length, man.length + ' en la mañana y ' + tar.length + ' en la tarde' + (d.salidasHoy.length ? ', más ' + d.salidasHoy.length + (d.salidasHoy.length === 1 ? ' especial' : ' especiales') : ''), 'calendario') +
+      kpi('Alertas de horas', c.alertasHoras, 'por topes, descanso o salidas extensas en las solicitudes en cola', 'horas') +
+      kpi('Revisiones por confirmar', c.revisiones, 'vehículos operativos con fecha cumplida o próxima', 'flota', c.revisiones > 0) + '</div>';
+    function item(nombre, titulo, pie, etq, tarde) { return '<div class="item">' + circulo(nombre) + '<div><b>' + esc(titulo) + '</b><span>' + pie + '</span></div><span class="jor' + (tarde ? ' tarde' : '') + '">' + etq + '</span></div>'; }
+    var hoy = man.concat(tar).map(function (b) { return item(b.conductor, b.unidad, esc(corto(b.conductor)) + (b.patente ? ' · ' + esc(b.patente) : ''), b.bloque, b.bloque !== 'Mañana'); })
+      .concat(d.salidasHoy.map(function (s) { return item(s.conductor, s.unidad + ' · ' + s.destino, esc(corto(s.conductor)) + ' · ' + esc(s.patente) + ' · ' + esc(s.id), esc(hora(s.salida)) + '–' + esc(hora(s.regreso))); }))
+      .concat(d.enCurso.map(function (v) { return item(v.conductor, 'En ruta: ' + v.destino, esc(corto(v.conductor)) + ' · ' + esc(v.patente), 'desde ' + esc(hora(v.horaSalida))); }));
+    var alertas = d.alertas.length ? d.alertas.slice(0, 8).map(function (a) {
+      return '<div class="aviso-card"><div><span class="sev ' + a.nivel + '">' + (a.nivel === 'alta' ? 'Alta' : 'Media') + '</span><span>' + esc(a.texto) + '</span></div>' +
+        '<button class="btn sec chico" style="align-self:flex-end" onclick="ir(\'' + a.modulo + '\')">Revisar en ' + esc(INFO[a.modulo] ? INFO[a.modulo].label : a.modulo) + '</button></div>';
+    }).join('') + (d.alertas.length > 8 ? '<p class="nota">Y ' + (d.alertas.length - 8) + ' alertas más en cada sección.</p>' : '') : '<div class="alerta ok">Sin alertas. Flota, conductores y solicitudes al día.</div>';
+    pintar(p, '<div class="pila">' + kpis + '<div class="flujo">' +
+      seccion('Salidas de hoy según la calendarización', 'Jornada mañana y tarde', hoy.length ? '<div class="pila" style="gap:8px">' + hoy.join('') + '</div>' : '<p class="suave">Hoy no hay salidas calendarizadas.</p>') +
+      '<div class="pila">' + seccion('Alertas que requieren decisión', '', alertas) +
+      seccion('Próximos hitos automáticos', '', '<ol class="hitos">' + d.hitos.map(function (h) { return '<li><span>' + esc(h.cuando) + '</span><span>' + esc(h.texto) + '</span></li>'; }).join('') + '</ol>') + '</div>' +
+      '</div><p class="nota">' + miles(c.kmMes) + ' km recorridos este mes · ' + c.enCurso + ' viajes en curso · ' + c.otAbiertas + ' órdenes de trabajo abiertas.</p></div>');
+  }).catch(fallaEn(p));
+}
+function kpi(t, n, sub, m, mal) { return '<div class="kpi' + (mal ? ' mal' : '') + '" role="button" tabindex="0" onclick="ir(\'' + m + '\')"><span>' + t + '</span><b>' + n + '</b><span>' + sub + '</span></div>'; }
+
+function modCalendario(p) {
+  llamar('api_calendario', SEMANA || hoyIso()).then(function (d) {
+    SEMANA = d.lunes;
+    var hoy = hoyIso();
+    var dias = d.dias.filter(function (dia, i) { return i < 5 || dia.salidas.length; });
+    var leyenda = '<div class="chips">' + d.conductores.map(function (n) { return '<span class="peq" style="color:var(--tinta2)"><span class="punto" style="background:' + colorDe(n) + '"></span>' + esc(corto(n)) + '</span>'; }).join('') + '</div>';
+    var grilla = '<div class="semana" style="--dias:' + dias.length + '">' + dias.map(function (dia) {
+      var i = d.dias.indexOf(dia), finde = i >= 5 || dia.feriado;
+      var dd = /(\d+)$/.exec(dia.fecha)[1];
+      var html = '<div class="dia' + (finde ? ' finde' : '') + (dia.fecha === hoy ? ' hoy' : '') + '"><div class="dia-cab"><span>' + dia.nombre.slice(0, 3) + '</span><b>' + (+dd) + '</b></div>';
+      if (dia.feriado) html += '<div class="bloque finde"><b>Feriado</b><span>' + esc(dia.feriado) + '. Toda salida requiere permiso de circulación.</span></div>';
+      ['Mañana', 'Tarde'].forEach(function (bl) {
+        var bs = dia.bloques.filter(function (b) { return b.bloque === bl; });
+        if (!bs.length && (finde || bl === 'Mañana')) return;
+        html += '<span class="franja' + (bl === 'Tarde' ? ' tarde' : '') + '">' + bl + '</span>';
+        html += bs.map(function (b) {
+          return '<div class="bloque" style="--c:' + colorDe(b.conductor) + '" role="button" tabindex="0" onclick=\'editarBloque(' + JSON.stringify({ dia: dia.nombre, bloque: b.bloque, unidad: b.unidad, conductor: b.conductor }).replace(/'/g, '&#39;') + ')\'><b>' + esc(b.unidad) + '</b><span>' + esc(corto(b.conductor)) + '</span><small>' + esc(habitualDe(b.conductor)) + '</small></div>';
+        }).join('');
+        if (!bs.length && bl === 'Tarde' && i === 4) html += '<div class="sin-prog">Sin programación. Desde las 14:31 toda salida requiere permiso de circulación de fin de semana.</div>';
+      });
+      if (dia.salidas.length) html += '<span class="franja">Salidas pedidas</span>' + dia.salidas.map(function (s) {
+        return '<div class="bloque ' + (s.estado === 'Pendiente' ? 'pend' : 'salida') + '" role="button" tabindex="0" onclick="verSolicitud(\'' + esc(s.id) + '\')"><b>' + esc(s.salida) + '–' + esc(s.regreso) + ' · ' + esc(s.id) + '</b><span>' + esc(s.unidad) + ', ' + esc(s.destino) + '</span><small>' + (s.conductor ? esc(corto(s.conductor)) + ' · ' + esc(s.patente) : 'Sin asignar') + '</small></div>';
+      }).join('');
+      return html + '</div>';
+    }).join('') + '</div>';
+    var ini = d.dias[0].fecha, fin = d.dias[4].fecha;
+    pintar(p, seccion('Semana del ' + (+/(\d+)$/.exec(ini)[1]) + ' al ' + (+/(\d+)$/.exec(fin)[1]) + ' de ' + MESES[+fin.slice(5, 7) - 1], 'Programa atendido, conductor y vehículo habitual. Clic en un bloque para cambiarlo.', grilla, leyenda) +
+      '<p class="nota">El vehículo de cada bloque es el habitual del conductor. Ámbar: salida pendiente de aprobación. Azul: aprobada. Los lunes a las 08:00 cada conductor recibe su programa por correo (regla 10).</p>',
+      '<button class="btn sec" onclick="moverSemana(-7)">← Anterior</button><button class="btn sec" onclick="SEMANA=null;recargar()">Esta semana</button><button class="btn sec" onclick="moverSemana(7)">Siguiente →</button>' +
+      (esCoord() ? '<button class="btn sec" onclick="editarBloque()">Agregar bloque</button>' : ''));
+    window._conductoresCal = d.conductores;
+  }).catch(fallaEn(p));
+}
+function moverSemana(n) { var m = /(\d+)-(\d+)-(\d+)/.exec(SEMANA); var f = new Date(+m[1], +m[2] - 1, +m[3] + n); SEMANA = f.getFullYear() + '-' + ('0' + (f.getMonth() + 1)).slice(-2) + '-' + ('0' + f.getDate()).slice(-2); recargar(); }
+function editarBloque(b) {
+  var nuevo = !b; b = b || { dia: 'Lunes', bloque: 'Mañana', unidad: '', conductor: '' };
+  var lista = [{ k: 'dia', l: 'Día', t: 'select', o: ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes'] }, { k: 'bloque', l: 'Jornada', t: 'select', o: ['Mañana', 'Tarde'] },
+    { k: 'unidad', l: 'Programa o unidad', t: 'select', o: SESION.unidades }, { k: 'conductor', l: 'Conductor', t: 'select', o: window._conductoresCal || [] }];
+  if (!esCoord()) return editar('Bloque de calendarización', lista, b, null);
+  modal('<h2>' + (nuevo ? 'Agregar bloque' : 'Editar bloque') + '</h2><form id="fbl">' + campos(lista, b) + '</form><div class="acciones">' +
+    (nuevo ? '' : '<button class="btn peligro" id="bl-del">Quitar bloque</button>') + '<button class="btn sec" onclick="cerrarModal()">Cancelar</button><button class="btn" id="bl-ok">Guardar</button></div>', function (m) {
+    m.querySelector('#bl-ok').onclick = function () { var d = datosDe(m.querySelector('#fbl')); d.unidadAnterior = nuevo ? null : b.unidad; if (!nuevo) { d.dia = b.dia; d.bloque = b.bloque; } conBoton(this, llamar('api_guardarBloque', d)).then(function () { cerrarModal(); recargar(); }); };
+    var del = m.querySelector('#bl-del');
+    if (del) del.onclick = function () { conBoton(del, llamar('api_guardarBloque', { dia: b.dia, bloque: b.bloque, unidadAnterior: b.unidad, eliminar: true })).then(function () { cerrarModal(); recargar(); }); };
+  });
+}
+
+var NOMBRE_REGLA = { 1: 'Solicitud de salida e informe diario', 2: 'Permiso de circulación desde 18:01', 3: 'Permiso de circulación de fin de semana', 4: 'Solicitud de cometido' };
+var DOC_CORTO = { 1: 'Solicitud de salida', 2: 'Permiso 18:01', 3: 'Permiso fin de semana', 4: 'Cometido' };
+
+function modSolicitudes(p) {
+  Promise.all([llamar('api_solicitudes'), llamar('api_calendario', hoyIso())]).then(function (r) {
+    var lista = r[0], cal = r[1];
+    SOLICITUDES = lista;
+    insignia('solicitudes', lista.filter(function (s) { return s.estado === 'Pendiente'; }).length);
+    var estados = ['Pendiente', 'Aprobada', 'Realizada', 'Rechazada', 'Cancelada', 'Todas'];
+    var vis = lista.filter(function (s) { return FILTRO_SOL === 'Todas' || s.estado === FILTRO_SOL; });
+    var filtros = chips(estados.map(function (e) { var n = e === 'Todas' ? lista.length : lista.filter(function (s) { return s.estado === e; }).length; return [e, e + ' (' + n + ')']; }), FILTRO_SOL, 'FILTRO_SOL=$;recargar()');
+    var filas = vis.map(function (s) {
+      var docs = String(s.reglas || '').split(/[,\s]+/).filter(Boolean).map(function (n) { return '<span class="etq info">' + esc(DOC_CORTO[n] || 'Regla ' + n) + '</span>'; }).join(' ');
+      return '<tr><td><b>' + esc(s.id) + '</b></td><td style="min-width:200px"><b>' + esc(s.unidad) + '</b><br><span class="suave peq">' + esc(s.solicitante) + ' · ' + esc(s.motivo) + '</span><br><span class="suave peq">Recibida ' + fecha(s.recibida) + '</span></td>' +
+        '<td style="min-width:170px"><b>' + esc(fechaCorta(s.fecha)) + '</b> · ' + esc(hora(s.salida)) + '–' + esc(hora(s.regreso)) + '<br><span class="suave peq">' + esc(s.pasajeros) + ' pasajeros · ' + esc(s.destino) + (s.fueraComuna === 'Sí' ? ' (fuera de la comuna)' : '') + '</span></td>' +
+        '<td>' + (s.patente ? '<b>' + esc(s.patente) + '</b><br><span class="suave peq">' + esc(s.conductor) + '</span>' : '<span class="suave">Por asignar</span>') + '</td>' +
+        '<td class="peq">' + (s.avisos ? String(s.avisos).split(' | ').map(function (a) { return '<div style="color:var(--ambar);margin-bottom:3px">' + esc(a) + '</div>'; }).join('') : '<span class="etq ok">Sin observaciones</span>') + '</td>' +
+        '<td>' + (docs || '<span class="suave peq">Al aprobar</span>') + '</td><td>' + etqEstado(s.estado) + '</td>' +
+        '<td><button class="btn ' + (s.estado === 'Pendiente' && esCoord() ? '' : 'sec ') + 'chico" onclick="verSolicitud(\'' + esc(s.id) + '\')">' + (s.estado === 'Pendiente' && esCoord() ? 'Analizar' : 'Ver') + '</button></td></tr>';
+    });
+    // Demanda por unidad: bloques de la semana más requerimientos en cola
+    var dem = {};
+    cal.dias.forEach(function (d) { d.bloques.forEach(function (b) { dem[b.unidad] = (dem[b.unidad] || 0) + 1; }); });
+    lista.forEach(function (s) { if (s.estado === 'Pendiente' || s.estado === 'Aprobada') dem[s.unidad] = (dem[s.unidad] || 0) + 1; });
+    var demL = Object.keys(dem).map(function (k) { return [k, dem[k]]; }).sort(function (a, b) { return b[1] - a[1]; }).slice(0, 10);
+    var max = demL.length ? demL[0][1] : 1;
+    var demanda = demL.map(function (x) { return '<div class="demanda"><span>' + esc(x[0]) + '</span><div class="barra"><i style="width:' + (x[1] / max * 100) + '%"></i></div><b class="num">' + x[1] + '</b></div>'; }).join('');
+    pintar(p, '<div class="pila">' +
+      seccion('Bandeja de requerimientos de los funcionarios', 'Cada pedido se revisa contra anticipación, capacidad del vehículo, calendarización, choques de conductor y horas.',
+        tabla(['N.°', 'Unidad y solicitante', 'Salida', 'Vehículo y conductor', 'Revisión automática', 'Documentos', 'Estado', '<span class="sr">Acción</span>'], filas, 'No hay requerimientos en este estado.'), filtros) +
+      '<div class="flujo">' + seccion('Nuevo requerimiento de salida', 'Mismos campos de la solicitud oficial. Los avisos y documentos se calculan al analizarla.', '<div id="nf"></div>') +
+      seccion('Demanda por unidad', 'Bloques calendarizados de la semana más requerimientos en cola.', demanda ? '<div class="pila" style="gap:8px">' + demanda + '</div>' : '<p class="suave">Sin datos.</p>', '', 'angosto') + '</div></div>');
+    var nf = document.getElementById('nf');
+    nf.innerHTML = htmlFormularioSolicitud();
+    montarFormularioSolicitud(nf, function () { setTimeout(recargar, 300); });
+  }).catch(fallaEn(p));
+}
+
+function verSolicitud(id) {
+  Promise.all([llamar('api_solicitudes'), cargarListas()]).then(function (r) {
+    var s = r[0].filter(function (x) { return x.id === id; })[0];
+    if (!s) return tostada('No se encontró la solicitud.', true);
+    var editable = esCoord() && s.estado === 'Pendiente';
+    var detalle = '<table class="tabla" style="margin-bottom:14px"><tbody>' + [
+      ['Solicitante', s.solicitante + ' · ' + s.unidad], ['Correo', s.correoSolicitante], ['Motivo', s.motivo], ['Destino', s.destino + (s.fueraComuna === 'Sí' ? ' (fuera de la comuna)' : '')],
+      ['Fecha y hora', fechaCorta(s.fecha) + ', ' + hora(s.salida) + ' a ' + hora(s.regreso)], ['Pasajeros', s.pasajeros + ' más ' + s.acompanantes + ' acompañantes'],
+      ['Recibida', fecha(s.recibida)], ['Estado', etqEstado(s.estado) + (s.vistoBuenoDirector === 'Sí' ? ' <span class="etq ok">Visto bueno del Director</span>' : '')]
+    ].concat(s.patente ? [['Asignación', s.patente + ' · ' + s.conductor]] : []).concat(s.motivoRechazo ? [['Motivo del rechazo', s.motivoRechazo]] : [])
+      .concat(s.documentos ? [['Documentos', s.documentos]] : [])
+      .map(function (f) { return '<tr><th style="width:150px;background:none;position:static">' + f[0] + '</th><td>' + (f[0] === 'Estado' ? f[1] : esc(f[1])) + '</td></tr>'; }).join('') + '</tbody></table>';
+    var operativos = FLOTA_CACHE.filter(function (v) { return v.estado === 'Operativa'; });
+    var asignar = editable ? '<div class="fila"><label class="campo">Vehículo<select class="in" id="a-pat"><option value="">Seleccione…</option>' + operativos.map(function (v) {
+      return '<option value="' + esc(v.patente) + '"' + (v.vencimientos.bloquea ? ' disabled' : '') + '>' + esc(v.patente) + ' · ' + esc(v.tipo) + ' · ' + esc(v.capacidad) + ' plazas' + (v.vencimientos.bloquea ? ' (documentos vencidos)' : '') + '</option>';
+    }).join('') + '</select></label><label class="campo">Conductor<select class="in" id="a-con"><option value="">Seleccione…</option>' + CONDUCTORES_CACHE.filter(function (c) { return c.activo !== 'No'; }).map(function (c) {
+      return '<option>' + esc(c.nombre) + '</option>';
+    }).join('') + '</select></label></div><div id="a-avisos"></div>' +
+      '<label class="campo" style="flex-direction:row;gap:8px;align-items:center;font-weight:500"><input type="checkbox" id="a-vb" ' + (s.vistoBuenoDirector === 'Sí' ? 'checked' : '') + ' style="width:18px;height:18px"> Cuenta con visto bueno del Director (solicitudes con menos de 48 horas)</label>' +
+      '<label class="campo">Motivo del rechazo <small>solo si rechaza</small><input class="in" id="a-rech"></label>' : '';
+    var acciones = '<button class="btn sec" onclick="cerrarModal()">Cerrar</button>';
+    if (editable) acciones = '<button class="btn peligro" id="a-rechazar">Rechazar</button>' + acciones + '<button class="btn" id="a-aprobar">Aprobar y redactar documentos</button>';
+    else if (SESION.usuario.perfil === 'Dirección' && s.estado === 'Pendiente' && s.vistoBuenoDirector !== 'Sí') acciones += '<button class="btn" id="a-vbd">Dar visto bueno</button>';
+    else if (esCoord() && s.estado === 'Aprobada') acciones = '<button class="btn peligro" id="a-cancelar">Cancelar salida</button>' + acciones;
+    modal('<h2>Análisis de ' + esc(s.id) + ' · ' + esc(s.unidad) + '</h2>' + detalle + asignar + '<div class="acciones">' + acciones + '</div>', function (m) {
+      var pat = m.querySelector('#a-pat'), con = m.querySelector('#a-con');
+      function revisar() {
+        var caja = m.querySelector('#a-avisos');
+        caja.innerHTML = '<p class="suave peq">Revisando reglas…</p>';
+        llamar('api_avisosAsignacion', s.id, pat.value, con.value).then(function (r) {
+          caja.innerHTML = (r.avisos.length ? r.avisos.map(function (a) { return '<div class="alerta ' + (a.codigo === 'vencimientos' || a.codigo === 'cruce' ? 'alta' : 'media') + '">Regla ' + a.regla + ': ' + esc(a.texto) + '</div>'; }).join('') : '<div class="alerta ok">Sin observaciones para esta asignación.</div>') +
+            '<p class="peq"><b>Al aprobar se redacta:</b> ' + r.reglas.map(function (n) { return esc(NOMBRE_REGLA[n]) + ' (regla ' + n + ')'; }).join(' · ') + '.</p>';
+        }).catch(fallo);
+      }
+      if (pat) {
+        var c0 = CONDUCTORES_CACHE.filter(function (c) { return c.activo !== 'No'; });
+        pat.onchange = function () { var hab = c0.filter(function (c) { return c.patenteHabitual === pat.value; })[0]; if (hab && !con.value) con.value = hab.nombre; revisar(); };
+        con.onchange = revisar;
+        revisar();
+        m.querySelector('#a-aprobar').onclick = function () {
+          conBoton(this, llamar('api_resolverSolicitud', s.id, { estado: 'Aprobada', patente: pat.value, conductor: con.value, vistoBueno: m.querySelector('#a-vb').checked })).then(function (r) {
+            cerrarModal();
+            modal('<h2>Solicitud ' + esc(s.id) + ' aprobada</h2><p>Los documentos quedaron en la bandeja de firma y se avisó por correo al solicitante y al conductor.</p>' +
+              (r.documentos.length ? '<p><b>Borradores redactados:</b></p>' + r.documentos.map(function (d) { return '<p><a target="_blank" href="' + esc(d.url) + '">' + esc(d.titulo) + '</a></p>'; }).join('') : '<p class="suave">No se pudieron redactar los documentos. Revise el registro de actividad.</p>') +
+              '<div class="acciones"><button class="btn" onclick="cerrarModal();recargar()">Listo</button></div>');
+          });
+        };
+        m.querySelector('#a-rechazar').onclick = function () {
+          var mot = m.querySelector('#a-rech').value.trim();
+          if (!mot) { tostada('Escriba el motivo del rechazo.', true); m.querySelector('#a-rech').focus(); return; }
+          conBoton(this, llamar('api_resolverSolicitud', s.id, { estado: 'Rechazada', motivoRechazo: mot })).then(function () { cerrarModal(); tostada('Solicitud rechazada. Se avisó al solicitante.'); recargar(); });
+        };
+      }
+      var vbd = m.querySelector('#a-vbd');
+      if (vbd) vbd.onclick = function () { conBoton(vbd, llamar('api_vistoBueno', s.id)).then(function () { cerrarModal(); tostada('Visto bueno registrado.'); recargar(); }); };
+      var canc = m.querySelector('#a-cancelar');
+      if (canc) canc.onclick = function () { if (confirm('¿Cancelar la salida ' + s.id + '? Se avisará al conductor.')) conBoton(canc, llamar('api_cancelarSolicitud', s.id)).then(function () { cerrarModal(); recargar(); }); };
+    });
+  }).catch(fallo);
+}
+
+// ================= FLOTA =================
+
+function accionSugerida(v) {
+  if (v.estado === 'De baja') return 'Dado de baja';
+  if (v.vencimientos.estado === 'Vencido') return 'Renovar documentos antes de asignar (regla 9)';
+  if (v.estado === 'Sin movimiento') return v.tag === 'Con TAG' ? 'Proponer devolución de TAG a DAF (regla 11)' : 'Decidir reparación o baja';
+  if (v.mantencion.estado !== 'Al día' && v.mantencion.estado !== 'Por registrar') return 'Programar mantención (regla 13)';
+  if (v.vencimientos.estado === 'Vence pronto') return 'Renovar ' + String(v.vencimientos.detalle).toLowerCase();
+  if (v.vencimientos.estado === 'Registrar vencimientos') return 'Registrar vencimientos en la ficha';
+  return '<span class="suave">Sin acción</span>';
+}
+function modFlota(p) {
+  llamar('api_flota').then(function (lista) {
+    FLOTA_CACHE = lista;
+    var opciones = [['Todos', 'Todos (' + lista.length + ')'], ['Operativa', 'Operativos'], ['Sin movimiento', 'Sin movimiento']];
+    var vis = lista.filter(function (v) { return FILTRO_FLOTA === 'Todos' || v.estado === FILTRO_FLOTA; });
+    var filas = vis.map(function (v) {
+      var i = lista.indexOf(v);
+      return '<tr class="clic" onclick="editarVehiculo(' + i + ')"><td class="num">' + (i + 1) + '</td><td><b>' + esc(v.patente) + '</b><br><span class="suave peq">' + esc(v.marcaModelo || 'Marca por registrar') + '</span></td><td>' + esc(v.tipo) + '<br><span class="suave peq">' + esc(v.capacidad) + ' plazas</span></td>' +
+        '<td>' + etqEstado(v.estado) + '</td><td class="peq">' + esc(v.ubicacion) + '</td><td class="peq">' + esc(v.tag) + '</td>' +
+        '<td>' + etqEstado(v.vencimientos.estado) + '<div class="suave peq">' + esc(v.vencimientos.detalle) + '</div></td><td class="peq num">' + esc(v.ultimoFolio || '—') + '</td>' +
+        '<td>' + barra(v.mantencion.avance) + '<div class="suave peq" style="margin-top:4px">' + miles(v.kmActual) + ' km</div></td><td class="peq" style="min-width:170px">' + accionSugerida(v) + '</td></tr>';
+    });
+    pintar(p, '<div class="pila">' + seccion('Vehículos asignados a DIDECO', 'Clic en un vehículo para abrir su ficha de documentos, vencimientos y kilometraje.',
+      tabla(['N.°', 'Patente', 'Tipo', 'Estado', 'Ubicación', 'TAG', 'Revisión, SOAP y permiso', 'Último folio', 'Mantención', 'Acción sugerida'], filas), chips(opciones, FILTRO_FLOTA, 'FILTRO_FLOTA=$;recargar()')) +
+      '<p class="nota">La ficha de cada vehículo separa revisión técnica, SOAP y permiso de circulación con su vencimiento. La regla 9 avisa a ' + 30 + ' días y bloquea la asignación cuando vence. Los datos de la ficha completan solos el permiso, la solicitud de salida y el cometido.</p></div>',
+      esCoord() ? '<button class="btn sec" onclick="editarVehiculo()">Agregar vehículo</button>' : '');
+  }).catch(fallaEn(p));
+}
+function editarVehiculo(i) {
+  var v = i === undefined ? null : FLOTA_CACHE[i];
+  var lista = (v ? [] : [{ k: 'patente', l: 'Patente', ayuda: 'Formato ABCD-12' }]).concat([
+    { k: 'tipo', l: 'Tipo', t: 'select', o: ['Camioneta', 'Furgón', 'Minibús', 'Camión', 'Automóvil'] }, { k: 'marcaModelo', l: 'Marca y modelo' },
+    { k: 'estado', l: 'Estado', t: 'select', o: ['Operativa', 'Sin movimiento', 'En taller', 'De baja'] }, { k: 'ubicacion', l: 'Ubicación' },
+    { k: 'tag', l: 'TAG', t: 'select', o: ['Con TAG', 'Sin TAG', 'TAG devuelto a DAF'] }, { k: 'capacidad', l: 'Capacidad de pasajeros', t: 'number' },
+    { k: 'licenciaRequerida', l: 'Licencia requerida' }, { k: 'kmActual', l: 'Kilometraje actual', t: 'number' },
+    { k: 'kmUltimaMantencion', l: 'Km de la última mantención', t: 'number' }, { k: 'fechaUltimaMantencion', l: 'Fecha de la última mantención', t: 'date' },
+    { k: 'revisionVence', l: 'Revisión técnica vence', t: 'date' }, { k: 'soapVence', l: 'SOAP vence', t: 'date' }, { k: 'permisoVence', l: 'Permiso de circulación vence', t: 'date' },
+    { k: 'ultimoFolio', l: 'Último folio de bitácora' }, { k: 'notas', l: 'Notas', t: 'textarea' }]);
+  var fotos = v && v.ultimasFotos.length ? '<p class="peq"><b>Últimas fotos:</b> ' + v.ultimasFotos.map(function (f) { return '<a target="_blank" href="' + esc(f.url) + '">' + esc(f.angulo) + ' (' + fecha(f.fecha) + ')</a>'; }).join(' · ') + '</p>' : '';
+  editar(v ? 'Ficha de ' + esc(v.patente) : 'Agregar vehículo', lista, v || { estado: 'Operativa', tag: 'Sin TAG' }, function (d) {
+    var pat = v ? v.patente : String(d.patente || '').toUpperCase().trim();
+    delete d.patente;
+    return llamar('api_guardarVehiculo', pat, d);
+  });
+  if (fotos) document.querySelector('.modal form').insertAdjacentHTML('afterend', fotos);
+}
+
+function modMantencion(p) {
+  Promise.all([llamar('api_mantencion'), llamar('api_flota')]).then(function (r) {
+    var d = r[0], flota = r[1];
+    MANT = d; FLOTA_CACHE = flota;
+    var activos = flota.filter(function (v) { return v.estado !== 'De baja'; }), op = activos.filter(function (v) { return v.estado === 'Operativa'; });
+    var porProg = d.plan.filter(function (v) { return v.mantencion.estado !== 'Al día' && v.mantencion.estado !== 'Por registrar'; }).length;
+    var abiertas = d.ordenes.filter(function (o) { return o.estado !== 'Cerrada'; });
+    var costo = d.ordenes.reduce(function (s, o) { return s + (+o.costo || 0); }, 0);
+    var kpis = '<div class="kpis">' + kpi('Disponibilidad de flota', (activos.length ? Math.round(op.length / activos.length * 100) : 0) + '%', op.length + ' de ' + activos.length + ' vehículos operativos', 'flota') +
+      kpi('Mantenciones por programar', porProg, 'sobre ' + 90 + '% del intervalo o con más de cinco meses', 'mantencion', porProg > 0) +
+      kpi('Órdenes de trabajo abiertas', abiertas.length, 'desde informes diarios, fotos y plan', 'mantencion') +
+      kpi('Costo registrado en órdenes', costo ? '$' + miles(costo) : '—', 'suma de órdenes de trabajo con costo', 'mantencion') + '</div>';
+    var plan = d.plan.map(function (v) {
+      return '<tr><td><b>' + esc(v.patente) + '</b></td><td>' + esc(v.tipo) + '</td><td class="num">' + miles(v.kmActual) + ' km</td><td class="num">' + (v.fechaUltimaMantencion ? fecha(v.fechaUltimaMantencion) : '<span class="suave">Por registrar</span>') + '<br><span class="suave peq">' + miles(v.kmUltimaMantencion) + ' km' + (v.mantencion.meses !== null && v.mantencion.meses !== undefined ? ', hace ' + v.mantencion.meses + ' meses' : '') + '</span></td>' +
+        '<td>' + barra(v.mantencion.avance) + '<div class="suave peq" style="margin-top:4px">' + (v.mantencion.avance !== null && v.mantencion.avance !== undefined && v.mantencion.avance !== '' ? Math.round(v.mantencion.avance * 100) + '% · ' : '') + 'próxima a los ' + miles(v.mantencion.proximaKm) + ' km</div></td><td>' + etqEstado(v.mantencion.estado) + '</td></tr>';
+    });
+    var ots = abiertas.length ? abiertas.map(function (o) {
+      var i = d.ordenes.indexOf(o);
+      return '<div class="aviso-card" role="button" tabindex="0" style="cursor:pointer" onclick="editarOT(' + i + ')"><div style="justify-content:space-between"><b>' + esc(o.id) + ' · ' + esc(o.patente) + '</b>' + etqEstado(o.estado) + '</div><span>' + esc(o.descripcion) + '</span><span class="suave peq">Origen ' + esc(o.origen) + ' · abierta el ' + fecha(o.apertura) + '</span></div>';
+    }).join('') : '<p class="suave">No hay órdenes de trabajo abiertas.</p>';
+    var cerradas = d.ordenes.length - abiertas.length;
+    var sinMov = flota.filter(function (v) { return v.estado === 'Sin movimiento' || v.estado === 'En taller'; }).map(function (v) {
+      return '<div class="aviso-card" role="button" tabindex="0" style="cursor:pointer" onclick="editarVehiculo(' + flota.indexOf(v) + ')"><div style="justify-content:space-between"><b>' + esc(v.patente) + ' · ' + esc(v.tipo) + '</b>' + etqEstado(v.estado) + '</div><span class="suave peq">' + esc(v.ubicacion) + ' · ' + esc(v.tag) + '</span>' + (v.notas ? '<span class="peq">' + esc(v.notas) + '</span>' : '<span class="peq suave">Registre en la ficha la etapa: diagnóstico, cotización, decisión, orden de compra o taller.</span>') + '</div>';
+    }).join('');
+    pintar(p, '<div class="pila">' + kpis +
+      seccion('Plan de mantención preventiva', 'Cada ' + miles(10000) + ' km o seis meses, lo que ocurra primero. Al llegar al 90% el portal la programa (regla 13).',
+        tabla(['Patente', 'Tipo', 'Odómetro', 'Última mantención', 'Avance del intervalo', 'Estado'], plan)) +
+      '<div class="flujo">' + seccion('Órdenes de trabajo', 'Se abren solas con una novedad del cierre de viaje (regla 12) o con el plan (regla 13).' + (cerradas ? ' ' + cerradas + ' cerradas.' : ''), ots) +
+      seccion('Vehículos sin movimiento', 'Cada uno avanza por etapas hasta volver a operar o darse de baja.', sinMov || '<p class="suave">Todos los vehículos están operativos.</p>') + '</div>' +
+      '<p class="nota">La decisión de reparar o dar de baja compara el costo cotizado con el valor del vehículo. La compra del servicio sigue la Ley 19.886, por convenio marco o licitación según el monto.</p></div>',
+      esCoord() ? '<button class="btn sec" onclick="registrarMantencion()">Registrar mantención</button><button class="btn sec" onclick="editarOT()">Abrir orden de trabajo</button>' : '');
+  }).catch(fallaEn(p));
+}
+function editarOT(i) {
+  var o = i === undefined ? null : MANT.ordenes[i];
+  editar(o ? 'Orden de trabajo ' + esc(o.id) : 'Abrir orden de trabajo', [
+    { k: 'patente', l: 'Vehículo', t: 'select', o: MANT.plan.map(function (v) { return v.patente; }) }, { k: 'estado', l: 'Estado', t: 'select', o: MANT.estados },
+    { k: 'descripcion', l: 'Falla o necesidad', t: 'textarea' }, { k: 'proveedor', l: 'Taller o proveedor' }, { k: 'ordenCompra', l: 'Orden de compra' }, { k: 'costo', l: 'Costo ($)', t: 'number' }],
+    o || { estado: 'Por cotizar' }, function (d) { if (o) d.id = o.id; return llamar('api_guardarOT', d); });
+}
+function registrarMantencion() {
+  var abiertas = MANT.ordenes.filter(function (o) { return o.estado !== 'Cerrada'; }).map(function (o) { return o.id; });
+  editar('Registrar mantención realizada', [
+    { k: 'patente', l: 'Vehículo', t: 'select', o: MANT.plan.map(function (v) { return v.patente; }) }, { k: 'fecha', l: 'Fecha', t: 'date' }, { k: 'km', l: 'Kilometraje', t: 'number' },
+    { k: 'tipo', l: 'Tipo', t: 'select', o: ['Preventiva', 'Correctiva'] }, { k: 'idOT', l: 'Cierra la orden de trabajo', t: 'select', o: [''].concat(abiertas) }, { k: 'descripcion', l: 'Trabajo realizado', t: 'textarea' }],
+    { fecha: hoyIso() }, function (d) { return llamar('api_registrarMantencion', d); });
+}
+
+function modBitacora(p) {
+  Promise.all([llamar('api_viajes', MES), llamar('api_documentos')]).then(function (r) {
+    var d = r[0], docs = r[1];
+    VIAJES_CACHE = d;
+    var nombres = (CONDUCTORES_CACHE || []).filter(function (c) { return c.activo !== 'No'; }).map(function (c) { return c.nombre; });
+    if (!CHOFER_BIT || nombres.indexOf(CHOFER_BIT) < 0) CHOFER_BIT = nombres[0] || null;
+    var sel = chips(nombres.map(function (n) { return [n, '<span class="ini" aria-hidden="true" style="background:' + colorDe(n) + '">' + esc(iniciales(n)) + '</span>' + esc(corto(n))]; }), CHOFER_BIT, 'CHOFER_BIT=$;recargar()');
+    var vs = d.viajes.filter(function (v) { return v.conductor === CHOFER_BIT; }).slice().reverse();
+    var km = vs.reduce(function (s, v) { return s + (+v.km || 0); }, 0);
+    var filas = vs.map(function (v) {
+      return '<tr class="clic" onclick="corregirViaje(' + d.viajes.indexOf(v) + ')"><td>' + esc(fechaCorta(v.fecha)) + '</td><td><b>' + esc(v.patente) + '</b></td><td>' + esc(v.unidad) + '<br><span class="suave peq">' + esc(v.destino) + (v.idSolicitud ? ' · ' + esc(v.idSolicitud) : '') + '</span></td><td class="num">' + esc(hora(v.horaSalida)) + '</td><td class="num">' + (esc(hora(v.horaLlegada)) || '<span class="etq info">En curso</span>') + '</td><td class="num">' + (v.km !== '' ? esc(v.km) : '—') + '</td><td class="peq">' + esc(v.novedad) + (v.idOT ? ' <span class="etq aviso">' + esc(v.idOT) + '</span>' : '') + '</td></tr>';
+    });
+    var memos = docs.filter(function (x) { return /bit[aá]cora/i.test(x.tipo + ' ' + x.titulo); }).slice(0, 8);
+    var mesTxt = MESES[+MES.slice(5, 7) - 1] + ' ' + MES.slice(0, 4);
+    pintar(p, '<div class="flujo">' +
+      seccion('Bitácora del conductor · ' + mesTxt, 'Se llena sola con cada viaje cerrado en la app (regla 5). Mismas columnas de la planilla oficial. ' + vs.length + ' viajes, ' + miles(km) + ' km.',
+        sel + tabla(['Fecha', 'Vehículo', 'Requerimiento', 'Horario inicio', 'Horario término', 'Km', 'Novedad'], filas, 'Sin viajes de este conductor en el mes.')) +
+      seccion('Memo mensual de bitácoras a DAF', 'El primer día hábil de cada mes el portal reúne los folios de cada patente y marca los vehículos sin movimiento (regla 6). El Director solo revisa y firma.',
+        (memos.length ? memos.map(function (x) { return '<div class="item"><div><b><a target="_blank" href="' + esc(x.url) + '">' + esc(x.titulo) + '</a></b><span>' + fecha(x.creado) + '</span></div>' + etqEstado(x.estado) + '</div>'; }).join('') : '<p class="suave">Aún no hay bitácoras ni memos redactados.</p>') +
+        (esCoord() ? '<div class="fila" style="align-items:flex-end"><label class="campo" style="margin:0">Mes a cerrar<input class="in" type="month" id="mes-cierre" value="' + mesAnterior() + '"></label><button class="btn" onclick="cierreMes(this)">Redactar ahora</button></div>' : ''), '', 'angosto') +
+      '</div>', selectorMes('recargar'));
+  }).catch(fallaEn(p));
+}
+function mesAnterior() { var a = new Date(); a.setDate(1); a.setMonth(a.getMonth() - 1); return mesIso(a); }
+function corregirViaje(i) {
+  var v = VIAJES_CACHE.viajes[i];
+  editar('Viaje ' + esc(v.id) + ' · ' + esc(v.conductor), [{ k: 'destino', l: 'Destino' }, { k: 'motivo', l: 'Motivo' }, { k: 'horaSalida', l: 'Hora de salida', t: 'time' }, { k: 'horaLlegada', l: 'Hora de llegada', t: 'time' },
+    { k: 'kmSalida', l: 'Km de salida', t: 'number' }, { k: 'kmLlegada', l: 'Km de llegada', t: 'number' }, { k: 'novedad', l: 'Novedad', t: 'textarea' }],
+    { destino: v.destino, motivo: v.motivo, horaSalida: hora(v.horaSalida), horaLlegada: hora(v.horaLlegada), kmSalida: v.kmSalida, kmLlegada: v.kmLlegada, novedad: v.novedad },
+    function (d) { return llamar('api_corregirViaje', v.id, d); });
+}
+
+// ================= PERSONAS =================
+
+function modConductores(p) {
+  Promise.all([llamar('api_conductores'), llamar('api_calendario', hoyIso())]).then(function (r) {
+    var lista = r[0], cal = r[1];
+    CONDUCTORES_CACHE = lista;
+    var fichas = lista.map(function (c, i) {
+      var bloques = [];
+      cal.dias.forEach(function (d) { d.bloques.forEach(function (b) { if (b.conductor === c.nombre) bloques.push(b.unidad); }); });
+      var progs = bloques.filter(function (u, k) { return bloques.indexOf(u) === k; });
+      return '<article role="button" tabindex="0" onclick="editarConductor(' + i + ')"><div>' + circulo(c.nombre, true) + '<div><h2>' + esc(c.nombre) + (c.activo === 'No' ? ' <span class="etq">Inactivo</span>' : '') + '</h2><span class="suave peq">' + esc(c.calidadJuridica || 'Calidad jurídica por registrar') + '</span></div></div>' +
+        '<dl><dt>Vehículo habitual</dt><dd>' + esc(c.patenteHabitual || '—') + '</dd><dt>Bloques semana</dt><dd>' + bloques.length + '</dd><dt>Programas</dt><dd>' + (progs.length ? esc(progs.join(', ')) : '—') + '</dd>' +
+        '<dt>Cuenta</dt><dd>' + (c.correo ? esc(c.correo) : '<span class="etq aviso">Correo @munirengo.cl por registrar</span>') + '</dd>' +
+        '<dt>Licencia</dt><dd>' + (c.claseLicencia ? esc(c.claseLicencia) + (c.licenciaVence ? ', vence ' + fecha(c.licenciaVence) : '') : '<span class="suave">Clase y vencimiento por registrar</span>') + '</dd>' +
+        '<dt>Materiales</dt><dd>' + (c.materiales.length ? c.materiales.map(function (m) { return esc(m.implemento); }).join(', ') : '—') + '</dd></dl>' +
+        '<div>Horas extras · ' + etqEstado(c.horas.estado) + ' <span class="suave peq">' + hm(c.horas.diurnasMin + c.horas.nocturnasMin) + ' en el mes</span></div></article>';
+    });
+    pintar(p, '<div class="fichas">' + fichas.join('') + '</div><p class="nota">Cada conductor entra a la app con su correo @munirengo.cl. Sin correo registrado no puede usarla. Clic en una ficha para editarla.</p>', '',
+      'Cuentas, vehículo habitual y programas atendidos.');
+    if (esCoord()) p.querySelector('.cabecera>div:last-child').insertAdjacentHTML('afterbegin', '<button class="btn sec" onclick="entregarMaterial()">Entrega de material</button><button class="btn sec" onclick="editarConductor()">Agregar conductor</button>');
+  }).catch(fallaEn(p));
+}
+function editarConductor(i) {
+  var c = i === undefined ? null : CONDUCTORES_CACHE[i];
+  var lista = (c ? [] : [{ k: 'nombre', l: 'Nombre completo' }]).concat([
+    { k: 'correo', l: 'Correo institucional', ayuda: '@munirengo.cl' }, { k: 'calidadJuridica', l: 'Calidad jurídica' },
+    { k: 'patenteHabitual', l: 'Vehículo habitual', t: 'select', o: [''].concat((FLOTA_CACHE || []).map(function (v) { return v.patente; })) },
+    { k: 'claseLicencia', l: 'Clase de licencia' }, { k: 'licenciaVence', l: 'Vencimiento de licencia', t: 'date' },
+    { k: 'topeDiurnas', l: 'Tope mensual horas diurnas', t: 'number', ayuda: 'según decreto' }, { k: 'topeNocturnas', l: 'Tope mensual horas nocturnas', t: 'number' },
+    { k: 'activo', l: 'Activo', t: 'select', o: ['Sí', 'No'] }]);
+  editar(c ? esc(c.nombre) : 'Agregar conductor', lista, c || { activo: 'Sí' }, function (d) { var n = c ? c.nombre : String(d.nombre || '').trim(); delete d.nombre; if (!n) return Promise.reject(new Error('Indique el nombre.')); return llamar('api_guardarConductor', n, d); });
+}
+function entregarMaterial() {
+  editar('Entrega de material', [{ k: 'conductor', l: 'Conductor', t: 'select', o: CONDUCTORES_CACHE.map(function (c) { return c.nombre; }) },
+    { k: 'implemento', l: 'Implemento', ayuda: 'Ej.: chaleco reflectante, botiquín, extintor' }, { k: 'cantidad', l: 'Cantidad', t: 'number' },
+    { k: 'estado', l: 'Estado', t: 'select', o: ['Entregado', 'Devuelto', 'Extraviado'] }, { k: 'observacion', l: 'Observación', t: 'textarea' }],
+    { cantidad: 1 }, function (d) { return llamar('api_registrarMaterial', d); });
+}
+
+/** Barra doble: horas usadas (oscura) y comprometidas (clara) frente al tope. */
+function barra2(usadasMin, compMin, tope) {
+  if (!tope) return '<span class="etq">Tope por registrar</span> <span class="suave peq">' + hm(usadasMin) + ' usadas</span>';
+  var u = usadasMin / 60 / tope, c = compMin / 60 / tope, cls = u + c >= 1 ? '#8A2C1F' : u + c >= 0.8 ? '#C98A00' : '#22583C';
+  return '<div style="display:flex;align-items:center;gap:10px"><div class="barra" style="flex:1;display:flex"><i style="width:' + Math.min(100, u * 100) + '%;background:' + cls + '"></i><i style="width:' + Math.max(0, Math.min(100 - u * 100, c * 100)) + '%;background:' + cls + ';opacity:.4"></i></div><span class="peq num" style="white-space:nowrap">' + hm(usadasMin + compMin) + ' de ' + tope + ' h</span></div>';
+}
+function modHoras(p) {
+  Promise.all([llamar('api_alertasHoras'), llamar('api_horas', mesIso())]).then(function (r) {
+    var a = r[0], h = r[1], u = a.umbrales;
+    insignia('horas', a.alertas.length);
+    var dis = esCoord() ? '' : ' disabled';
+    var umbr = '<div class="rejilla r4">' +
+      '<label class="campo">Alerta al porcentaje del tope<input class="in" type="number" min="50" max="100" value="' + Math.round(u.topeAlerta * 100) + '"' + dis + ' onchange="guardarUmbralValor(\'topeAlerta\', this.value / 100)"></label>' +
+      '<label class="campo">Descanso mínimo entre jornadas (h)<input class="in" type="number" min="6" max="14" value="' + u.descansoH + '"' + dis + ' onchange="guardarUmbralValor(\'descansoH\', this.value)"></label>' +
+      '<label class="campo">Duración máxima de una salida (h)<input class="in" type="number" min="4" max="16" value="' + u.salidaMaxH + '"' + dis + ' onchange="guardarUmbralValor(\'salidaMaxH\', this.value)"></label>' +
+      '<label class="campo">Término de jornada ordinaria<input class="in" type="time" value="' + esc(u.jornadaFinLunJue) + '"' + dis + ' onchange="guardarUmbralValor(\'jornadaFinLunJue\', this.value)"></label></div>';
+    var alertas = a.alertas.length ? a.alertas.map(function (x) {
+      return '<div class="aviso-card"><div><span class="sev ' + x.nivel + '">' + (x.nivel === 'alta' ? 'Alta' : 'Media') + '</span><b>' + esc(x.titulo) + '</b></div><span class="peq">' + esc(x.texto) + ' (regla ' + x.regla + ')</span>' +
+        (x.id ? '<button class="btn sec chico" style="align-self:flex-end" onclick="verSolicitud(\'' + esc(x.id) + '\')">Ver requerimiento</button>' : '') + '</div>';
+    }).join('') : '<div class="alerta ok">Las salidas en cola no generan alertas de horas.</div>';
+    var proy = h.conductores.map(function (c) {
+      return '<div class="aviso-card"><div style="justify-content:space-between;align-items:center"><span>' + circulo(c.nombre) + '</span><b style="flex:1">' + esc(c.nombre) + '</b>' + etqEstado(c.estado) + '</div>' +
+        '<div class="dos"><span class="peq suave">Diurnas</span>' + barra2(c.diurnasMin, c.compDiurnasMin, c.topeDiurnas) +
+        '<span class="peq suave">Nocturnas</span>' + barra2(c.nocturnasMin, c.compNocturnasMin, c.topeNocturnas) + '</div></div>';
+    }).join('');
+    var tot = 0;
+    var filas = a.tabla.map(function (t) {
+      tot += t.personaMin;
+      return '<tr class="clic" onclick="verSolicitud(\'' + esc(t.id) + '\')"><td><b>' + esc(t.id) + '</b><br>' + etqEstado(t.estado) + '</td><td>' + (t.conductor ? esc(corto(t.conductor)) : '<span class="suave">Por asignar</span>') + '</td><td>' + esc(fechaCorta(t.fecha)) + '</td><td class="num">' + esc(t.salida) + '–' + esc(t.regreso) + '</td><td class="num">' + t.duracionH + ' h</td><td class="num">' + hm(t.diurnasMin) + '</td><td class="num">' + hm(t.nocturnasMin) + '</td><td class="num">' + t.acompanantes + '</td><td class="num"><b>' + hm(t.personaMin) + '</b></td></tr>';
+    });
+    pintar(p, '<div class="pila">' + seccion('Umbrales de alerta', 'Ajustables por coordinación. Las nocturnas se cuentan desde las ' + esc(u.nocturnaDesde) + ' y completas en sábados, domingos y festivos, criterio a validar con Recursos Humanos.', umbr) +
+      '<div class="flujo">' + seccion('Alertas por las salidas en cola', '', '<div class="pila" style="gap:10px">' + alertas + '</div>') +
+      seccion('Proyección del mes por conductor', 'Barra oscura, horas ya usadas. Barra clara, horas que exigirán las salidas aprobadas.', '<div class="pila" style="gap:10px">' + proy + '</div>') + '</div>' +
+      seccion('Horas que exigirá cada salida', 'Incluye al conductor y a los funcionarios que viajan. En total, ' + hm(tot) + ' horas persona fuera de jornada.',
+        tabla(['N.°', 'Conductor', 'Fecha', 'Horario', 'Duración', 'Diurnas', 'Nocturnas', 'Acompañantes', 'Horas persona'], filas, 'No hay salidas en cola.')) + '</div>');
+  }).catch(fallaEn(p));
+}
+function guardarUmbralValor(clave, valor) { llamar('api_guardarUmbral', clave, String(valor)).then(function () { tostada('Umbral guardado.'); }).catch(fallo); }
+
+function modJornada(p) {
+  Promise.all([llamar('api_horas', MES), llamar('api_viajes', MES)]).then(function (r) {
+    var h = r[0], d = r[1];
+    VIAJES_CACHE = d;
+    var filas = h.conductores.map(function (c) {
+      return '<tr><th scope="row" style="background:none;position:static;color:var(--tinta);font-size:13.5px">' + esc(c.nombre) + '</th><td style="min-width:200px">' + barra2(c.diurnasMin, c.compDiurnasMin, c.topeDiurnas) + '</td><td style="min-width:200px">' + barra2(c.nocturnasMin, c.compNocturnasMin, c.topeNocturnas) + '</td><td class="num">' + hm(c.compDiurnasMin + c.compNocturnasMin) + '</td><td>' + etqEstado(c.estado) + '</td></tr>';
+    });
+    var jor = d.jornadas.map(function (j, i) {
+      return '<tr class="clic" onclick="corregirJornada(' + i + ')"><td>' + esc(fechaCorta(j.fecha)) + '</td><td>' + esc(corto(j.conductor)) + '</td><td class="num">' + esc(hora(j.entrada)) + '</td><td class="num">' + (j.inicioColacion ? esc(hora(j.inicioColacion)) + '–' + esc(hora(j.finColacion)) : '—') + '</td><td class="num">' + (esc(hora(j.salida)) || '<span class="etq info">En jornada</span>') + '</td><td class="num">' + (+j.diurnasMin ? hm(j.diurnasMin) : '—') + '</td><td class="num">' + (+j.nocturnasMin ? hm(j.nocturnasMin) : '—') + '</td><td class="peq">' + esc(j.observacion) + '</td></tr>';
+    });
+    var mesTxt = MESES[+MES.slice(5, 7) - 1];
+    pintar(p, '<div class="pila">' + seccion('Horas extras de ' + mesTxt + ' frente al tope autorizado', 'El tope de cada conductor sale de su decreto o memorándum de autorización y se registra en su ficha.',
+      tabla(['Conductor', 'Diurnas', 'Nocturnas', 'Comprometidas', 'Estado'], filas)) +
+      seccion('Jornadas del mes', 'Marcadas por cada conductor en la app. Clic en una fila para corregirla; la corrección queda en el registro.', tabla(['Fecha', 'Conductor', 'Entrada', 'Colación', 'Salida', 'Extra diurna', 'Extra nocturna', 'Observación'], jor, 'Sin jornadas en el mes.')) +
+      '<div class="flujo">' + seccion('Cómo clasifica las horas', '', '<p class="peq" style="line-height:1.55;margin:0">Cada jornada cerrada compara su horario con la jornada ordinaria. El tiempo fuera de jornada en días hábiles se cuenta como diurno hasta la hora nocturna y nocturno desde esa hora. Las jornadas de fin de semana y festivos se registran completas como nocturnas. Estos cortes se ajustan en Automatización y deben validarse con Recursos Humanos.</p>') +
+      seccion('Memorándum mensual a DAF', '', '<p class="peq" style="line-height:1.55;margin:0">El reporte de horas extras del personal de planta y contrata se redacta el primer día hábil con los totales de cada funcionario (regla 7). Queda como borrador en Documentos para revisión y firma del Director.</p><button class="btn sec chico" style="align-self:flex-start" onclick="FILTRO_DOC=\'Memorándum de horas extras a DAF\';ir(\'documentos\')">Ver memorándums</button>') + '</div></div>',
+      selectorMes('recargar'));
+  }).catch(fallaEn(p));
+}
+function corregirJornada(i) {
+  var j = VIAJES_CACHE.jornadas[i];
+  editar('Jornada de ' + esc(j.conductor) + ' · ' + fechaCorta(j.fecha), [{ k: 'entrada', l: 'Entrada', t: 'time' }, { k: 'salida', l: 'Salida', t: 'time' },
+    { k: 'inicioColacion', l: 'Inicio colación', t: 'time' }, { k: 'finColacion', l: 'Fin colación', t: 'time' }, { k: 'observacion', l: 'Motivo de la corrección', t: 'textarea' }],
+    { entrada: hora(j.entrada), salida: hora(j.salida), inicioColacion: hora(j.inicioColacion), finColacion: hora(j.finColacion), observacion: j.observacion },
+    function (d) { return llamar('api_corregirJornada', j.id, d); });
+}
+
+// ================= DOCUMENTOS =================
+
+var TIPOS_DOC = [
+  ['Por cada salida hábil', 'Solicitud de salida e informe diario', 'Vehículo, patente, destino, comisión, fecha, kilometraje, horas de salida y regreso, conductor e informe diario. Firma del Director y autorización de Adquisiciones y Mayordomía.'],
+  ['Fuera de horario', 'Permiso de circulación', 'Salida especial de lunes a viernes desde las 18:01, o fin de semana desde el viernes a las 14:31, sábados, domingos y festivos. Art. 56 Ley 18.695, por orden del Alcalde.'],
+  ['Fuera de la comuna', 'Solicitud de cometido', 'Art. 75 Ley 18.883. Lugar, día, jornadas, derecho a viático, uso de vehículo, chofer y placa. Firmas del jefe directo, funcionario, chofer y Director.'],
+  ['Mensual, por conductor', 'Bitácora del conductor', 'Fecha, vehículo, requerimiento, horario de inicio y término, con nombre y firma del conductor. Se completa con cada viaje cerrado en la app.'],
+  ['Primer día hábil del mes', 'Memorándum de bitácoras a DAF', 'Lista de patentes con sus folios del mes y los vehículos sin movimiento, del Director DIDECO a Administración y Finanzas.'],
+  ['Primer día hábil del mes', 'Memorándum de horas extras a DAF', 'Reporte del mes anterior del personal de planta y contrata, con el detalle diurno y nocturno por funcionario.'],
+  ['Cuando corresponde', 'Memorándum de devolución de TAG', 'Vehículos sin movimiento que mantienen un dispositivo TAG asignado. Propone su devolución a DAF.']
+];
+function modDocumentos(p) {
+  llamar('api_documentos').then(function (lista) {
+    insignia('documentos', lista.filter(function (d) { return d.estado === 'Borrador'; }).length);
+    var tarjetas = '<div class="docs-tipo">' + TIPOS_DOC.map(function (t) {
+      var n = lista.filter(function (d) { return d.tipo === t[1]; }), b = n.filter(function (d) { return d.estado === 'Borrador'; }).length;
+      return '<article><span>' + t[0] + '</span><h2>' + t[1] + '</h2><p>' + t[2] + '</p><div style="margin-top:auto;display:flex;gap:8px;align-items:center;flex-wrap:wrap">' +
+        '<button class="btn sec chico" onclick="FILTRO_DOC=' + esc(JSON.stringify(t[1])).replace(/"/g, '&quot;') + ';recargar()">' + n.length + ' redactados</button>' + (b ? '<span class="etq aviso">' + b + ' por revisar</span>' : '') + '</div></article>';
+    }).join('') + '</div>';
+    var vis = lista.filter(function (d) { return !FILTRO_DOC || d.tipo === FILTRO_DOC; });
+    var filas = vis.map(function (d) {
+      return '<tr><td>' + esc(d.id) + '</td><td>' + fecha(d.creado) + '</td><td><a target="_blank" href="' + esc(d.url) + '">' + esc(d.titulo) + '</a><br><span class="suave peq">' + esc(d.tipo) + '</span></td><td>' + esc(d.referencia) + '</td><td>' + esc(d.reglas) + '</td><td>' + etqEstado(d.estado) + '</td><td>' +
+        (esCoord() ? '<select class="in" style="min-height:32px;padding:4px 8px;font-size:13px" aria-label="Estado" onchange="marcarDoc(\'' + esc(d.id) + '\', this.value)">' + ['Borrador', 'Revisado', 'Firmado', 'Anulado'].map(function (e) { return '<option' + (e === d.estado ? ' selected' : '') + '>' + e + '</option>'; }).join('') + '</select>' : '') + '</td></tr>';
+    });
+    pintar(p, '<div class="pila">' + tarjetas +
+      seccion(FILTRO_DOC ? esc(FILTRO_DOC) : 'Bandeja de firma', 'Borradores redactados por el portal en Google Docs. Revíselos antes de imprimir y firmar.',
+        tabla(['N.°', 'Creado', 'Documento', 'Referencia', 'Regla', 'Estado', ''], filas, 'Aún no hay documentos. Se redactan al aprobar solicitudes y en el cierre de cada mes.'),
+        FILTRO_DOC ? '<button class="btn sec chico" onclick="FILTRO_DOC=null;recargar()">Ver todos</button>' : '') + '</div>',
+      esCoord() ? '<input class="in" type="month" id="mes-cierre" value="' + mesAnterior() + '" style="width:auto" aria-label="Mes del cierre"><button class="btn sec" onclick="cierreMes(this)">Generar cierre de mes</button>' : '');
+  }).catch(fallaEn(p));
+}
+function marcarDoc(id, estado) { llamar('api_marcarDocumento', id, estado).then(function () { tostada('Documento ' + estado.toLowerCase() + '.'); }).catch(fallo); }
+function cierreMes(btn) {
+  var mes = document.getElementById('mes-cierre').value;
+  if (!confirm('Se redactarán las bitácoras de cada conductor y los memorándums de ' + mes + '. ¿Continuar?')) return;
+  conBoton(btn, llamar('api_cierreMes', mes)).then(function (docs) { tostada(docs.length + ' documentos redactados.'); recargar(); });
+}
+
+var REGLAS = [
+  [1, 'Cada solicitud aprobada', 'Salida en día hábil dentro de la jornada', 'Redacta la solicitud de salida e informe diario', 'Solicitud de salida de vehículo municipal', 'Director DIDECO y Adquisiciones y Mayordomía'],
+  [2, 'Cada solicitud aprobada', 'De lunes a viernes, regreso después de las 18:00', 'Redacta el permiso con hora desde 18:01', 'Permiso de circulación, salida especial', 'Por orden del Alcalde, art. 56 Ley 18.695'],
+  [3, 'Cada solicitud aprobada', 'Viernes desde 14:31, sábado, domingo o festivo', 'Redacta el permiso de fin de semana', 'Permiso de circulación, fin de semana', 'Por orden del Alcalde, art. 56 Ley 18.695'],
+  [4, 'Cada solicitud aprobada', 'Destino fuera de la comuna de Rengo', 'Prepara el cometido con chofer y placa', 'Solicitud de cometido, art. 75 Ley 18.883', 'Jefe directo, funcionario, chofer y Director'],
+  [5, 'Cierre de cada viaje', 'El conductor registra regreso y kilometraje', 'Escribe la línea en la bitácora', 'Bitácora del conductor', 'Conductor'],
+  [6, 'Primer día hábil del mes', 'Bitácoras del mes anterior cerradas', 'Redacta el memo con folios por patente y marca las sin movimiento', 'Memorándum de bitácoras a DAF', 'Director DIDECO'],
+  [7, 'Primer día hábil del mes', 'Jornadas del mes anterior cerradas', 'Consolida horas diurnas y nocturnas por funcionario', 'Memorándum de horas extras a DAF', 'Director DIDECO'],
+  [8, 'Cada solicitud analizada', 'Horas usadas más comprometidas superan el umbral del tope', 'Alerta y sugiere otro conductor o tiempo compensado', 'Aviso a coordinación', 'Sin firma'],
+  [9, 'Cada día a las 07:00', 'Revisión, SOAP o permiso a 30 días o vencido', 'Alerta y bloquea la asignación del vehículo', 'Correo de alertas a coordinación', 'Sin firma'],
+  [10, 'Cada lunes a las 08:00', 'Calendarización de la semana', 'Envía a cada conductor su programa por correo institucional', 'Correo de calendarización semanal', 'Sin firma'],
+  [11, 'Cada mes', 'Vehículo sin movimiento y con TAG asignado', 'Propone devolver el dispositivo a DAF', 'Memorándum de devolución de TAG', 'Director DIDECO'],
+  [12, 'Cierre de cada viaje', 'El conductor anota una novedad mecánica', 'Abre una orden de trabajo y avisa a coordinación', 'Orden de trabajo de mantención', 'Coordinación DIDECO'],
+  [13, 'Cada kilometraje registrado', 'Vehículo sobre el 90% de su intervalo de mantención', 'Abre la orden de trabajo preventiva', 'Orden de trabajo preventiva', 'Coordinación DIDECO'],
+  [14, 'Cada solicitud analizada', 'Menos de 48 horas de anticipación, capacidad o choque de horario', 'Marca la solicitud y pide visto bueno del Director', 'Aviso en el análisis', 'Director DIDECO'],
+  [15, 'Cada solicitud analizada', 'Descanso bajo el mínimo o salida más larga que el máximo', 'Propone relevo o segundo conductor', 'Aviso a coordinación', 'Sin firma']
+];
+function modAutomatizacion(p) {
+  llamar('api_config').then(function (d) {
+    window._perfiles = d.perfiles;
+    var filas = REGLAS.map(function (r) { return '<tr><td class="num"><b>' + r[0] + '</b></td><td>' + r[1] + '</td><td>' + r[2] + '</td><td>' + r[3] + '</td><td>' + r[4] + '</td><td class="peq">' + r[5] + '</td><td><span class="etq ok">Activa</span></td></tr>'; });
+    var pasos = [['1 · Captura', 'Formulario de solicitud para funcionarios y registro de jornada, viajes y fotos desde la app del conductor.'],
+      ['2 · Hoja maestra', 'Una hoja de cálculo de Google con pestañas de flota, conductores, solicitudes, viajes, jornadas y documentos.'],
+      ['3 · Reglas', 'Apps Script evalúa cada registro y los activadores diario (07:00), semanal (lunes 08:00) y de cierre de mes.'],
+      ['4 · Plantillas', 'Documentos de Google con los formatos oficiales, redactados como borrador en Drive.'],
+      ['5 · Firma y aviso', 'Correo al solicitante y al conductor, y bandeja de firma en Documentos.']];
+    var umbr = d.umbrales.map(function (u) {
+      return '<tr><td>' + esc(u.descripcion || u.clave) + '<br><span class="suave peq">' + esc(u.clave) + '</span></td><td style="width:260px">' + (esCoord() ? '<input class="in" value="' + esc(u.valor) + '" aria-label="' + esc(u.clave) + '" onchange="guardarUmbralValor(\'' + esc(u.clave) + '\', this.value)">' : esc(u.valor)) + '</td></tr>';
+    });
+    var usuarios = d.usuarios.map(function (u) { return '<div class="item"><div><b>' + esc(u.nombre) + '</b><span>' + esc(u.correo) + '</span></div>' + etqEstado(u.perfil) + '</div>'; }).join('');
+    var feriados = d.feriados.map(function (f) { return '<div class="peq" style="padding:3px 0">' + fecha(f.fecha) + ' · ' + esc(f.nombre) + '</div>'; }).join('');
+    var registro = d.registro.map(function (r) { return '<tr><td class="peq">' + fecha(r.fecha) + ' ' + hora(r.fecha) + '</td><td class="peq">' + esc(r.usuario) + '</td><td>' + esc(r.accion) + '</td><td class="peq">' + esc(String(r.detalle).slice(0, 160)) + '</td></tr>'; });
+    pintar(p, '<div class="pila">' +
+      seccion('Reglas de automatización', 'Cada regla parte de un registro del portal y termina en un documento o un aviso. 15 de 15 activas.', tabla(['N.°', 'Cuándo', 'Condición', 'Qué hace', 'Documento', 'Firma', 'Estado'], filas)) +
+      seccion('Implementación con Google Workspace municipal', 'Misma base técnica de la Ventanilla Única Digital, con las cuentas @munirengo.cl.', '<ol class="pasos">' + pasos.map(function (x) { return '<li><span>' + x[0] + '</span><span>' + x[1] + '</span></li>'; }).join('') + '</ol>') +
+      seccion('Parámetros de las reglas y de los documentos', 'Los cambios rigen desde la siguiente evaluación.', tabla(['Parámetro', 'Valor'], umbr)) +
+      '<div class="flujo">' + seccion('Personas con acceso', 'Quien no aparece aquí ni en Conductores solo puede pedir vehículos.', usuarios + (esCoord() ? '<button class="btn sec chico" style="align-self:flex-start" onclick="agregarUsuario()">Agregar o cambiar perfil</button>' : '')) +
+      seccion('Feriados', 'Cuentan como fin de semana para los permisos y las horas extras. Verifique el calendario oficial cada año.', '<div style="max-height:300px;overflow:auto">' + feriados + '</div>' + (esCoord() ? '<button class="btn sec chico" style="align-self:flex-start" onclick="agregarFeriado()">Agregar feriado</button>' : ''), '', 'angosto') + '</div>' +
+      seccion('Registro de actividad', 'Últimos 60 movimientos.', '<div style="max-height:380px;overflow:auto">' + tabla(['Fecha', 'Usuario', 'Acción', 'Detalle'], registro) + '</div>') + '</div>');
+  }).catch(fallaEn(p));
+}
+function agregarUsuario() {
+  editar('Persona con acceso', [{ k: 'correo', l: 'Correo', ayuda: '@munirengo.cl' }, { k: 'nombre', l: 'Nombre' }, { k: 'perfil', l: 'Perfil', t: 'select', o: window._perfiles }, { k: 'unidad', l: 'Unidad' }],
+    { perfil: 'Coordinación' }, function (d) { return llamar('api_guardarUsuario', d); });
+}
+function agregarFeriado() {
+  editar('Agregar feriado', [{ k: 'fecha', l: 'Fecha', t: 'date' }, { k: 'nombre', l: 'Nombre' }], {}, function (d) { return llamar('api_agregarFeriado', d); });
+}
+</script>

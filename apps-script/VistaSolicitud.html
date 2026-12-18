@@ -1,0 +1,69 @@
+<script>
+/* Formulario de solicitud de vehículo y "Mis solicitudes" (cualquier funcionario @munirengo.cl). */
+
+function htmlFormularioSolicitud() {
+  var u = SESION.usuario;
+  var opciones = SESION.unidades.map(function (x) { return '<option' + (x === u.unidad ? ' selected' : '') + '>' + esc(x) + '</option>'; }).join('');
+  return '<form id="fsol" novalidate>' +
+    '<div class="fila"><label class="campo">Solicitante<input class="in" name="solicitante" value="' + esc(u.nombre) + '" required></label>' +
+    '<label class="campo">Unidad o programa<select class="in" name="unidad" required><option value="">Seleccione…</option>' + opciones + '</select></label></div>' +
+    '<label class="campo">Motivo de la salida<input class="in" name="motivo" required placeholder="Ej.: visitas domiciliarias, traslado de adultos mayores"></label>' +
+    '<label class="campo">Destino<input class="in" name="destino" required placeholder="Sector, dirección o ciudad"></label>' +
+    '<label class="campo" style="flex-direction:row;align-items:center;gap:8px;font-weight:500"><input type="checkbox" name="fueraComuna" style="width:20px;height:20px"> El destino está fuera de la comuna de Rengo <small>(requiere cometido)</small></label>' +
+    '<div class="fila"><label class="campo">Fecha<input class="in" type="date" name="fecha" min="' + hoyIso() + '" required></label>' +
+    '<label class="campo">Hora de salida<input class="in" type="time" name="salida" required></label>' +
+    '<label class="campo">Hora de regreso<input class="in" type="time" name="regreso" required></label></div>' +
+    '<div class="fila"><label class="campo">Pasajeros<input class="in" type="number" min="0" max="60" name="pasajeros" value="1"></label>' +
+    '<label class="campo">Acompañantes<small>funcionarios que viajan</small><input class="in" type="number" min="0" max="20" name="acompanantes" value="0"></label></div>' +
+    '<p class="suave peq">Pida el vehículo con al menos ' + (SESION.anticipacionDias * 24) + ' horas de anticipación. Las solicitudes con menos tiempo requieren visto bueno del Director.</p>' +
+    '<button class="btn grande" type="submit">Enviar solicitud</button></form>';
+}
+
+function montarFormularioSolicitud(raiz, alEnviar) {
+  var f = raiz.querySelector('#fsol');
+  f.addEventListener('submit', function (e) {
+    e.preventDefault();
+    var d = datosDe(f);
+    var falta = ['unidad', 'motivo', 'destino', 'fecha', 'salida', 'regreso'].filter(function (k) { return !String(d[k]).trim(); });
+    if (falta.length) { tostada('Complete: ' + falta.join(', ') + '.', true); return; }
+    if (d.regreso <= d.salida) { tostada('La hora de regreso debe ser posterior a la de salida.', true); return; }
+    d.fueraComuna = d.fueraComuna ? 'Sí' : 'No';
+    conBoton(f.querySelector('button[type=submit]'), llamar('api_crearSolicitud', d)).then(function (r) {
+      var av = r.avisos.length ? '<div class="alerta media">' + r.avisos.map(function (a) { return esc(a.texto); }).join('<br>') + '</div>' : '';
+      modal('<h2>Solicitud ' + esc(r.solicitud.id) + ' enviada</h2><p>Le enviamos una confirmación a su correo. Recibirá otro aviso cuando la coordinación la resuelva.</p>' + av +
+        '<div class="acciones"><button class="btn" onclick="cerrarModal()">Entendido</button></div>');
+      f.reset();
+      if (alEnviar) alEnviar(r);
+    });
+  });
+}
+
+function vistaSolicitud() {
+  $app.innerHTML = '<div class="movil"><div class="movil-cab"><b>Solicitud de vehículo</b><span>DIDECO · Ilustre Municipalidad de Rengo</span></div>' +
+    '<div class="movil-cuerpo"><div class="tarjeta">' + htmlFormularioSolicitud() + '</div>' +
+    '<div class="tarjeta"><h2>Mis solicitudes</h2><div id="mias"><div class="cargando">Cargando…</div></div></div>' +
+    '<p class="suave peq" style="text-align:center">' + esc(SESION.usuario.correo) + '</p></div></div>';
+  montarFormularioSolicitud($app, cargarMias);
+  cargarMias();
+}
+
+function cargarMias() {
+  llamar('api_misSolicitudes').then(function (lista) {
+    var el = document.getElementById('mias');
+    if (!lista.length) { el.innerHTML = '<p class="suave">Aún no ha enviado solicitudes.</p>'; return; }
+    el.innerHTML = lista.map(function (s) {
+      return '<div style="padding:10px 0;border-bottom:1px solid var(--linea2)"><div style="display:flex;justify-content:space-between;gap:8px"><b>' + esc(s.id) + ' · ' + esc(fechaCorta(s.fecha)) + ' ' + esc(hora(s.salida)) + '–' + esc(hora(s.regreso)) + '</b>' + etqEstado(s.estado) + '</div>' +
+        '<div class="suave peq">' + esc(s.destino) + ' · ' + esc(s.motivo) + '</div>' +
+        (s.estado === 'Aprobada' ? '<div class="peq">Vehículo ' + esc(s.patente) + ' · ' + esc(s.conductor) + '</div>' : '') +
+        (s.estado === 'Rechazada' ? '<div class="peq" style="color:var(--rojo)">' + esc(s.motivoRechazo) + '</div>' : '') +
+        ((s.estado === 'Pendiente' || s.estado === 'Aprobada') && s.fecha >= hoyIso() ? '<button class="btn sec chico" style="margin-top:6px" onclick="cancelarMia(\'' + esc(s.id) + '\', this)">Cancelar solicitud</button>' : '') +
+        '</div>';
+    }).join('');
+  }).catch(fallo);
+}
+
+function cancelarMia(id, btn) {
+  if (!confirm('¿Cancelar la solicitud ' + id + '?')) return;
+  conBoton(btn, llamar('api_cancelarSolicitud', id)).then(function () { tostada('Solicitud cancelada.'); cargarMias(); });
+}
+</script>
