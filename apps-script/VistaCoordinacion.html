@@ -12,7 +12,7 @@ var GRUPOS = [
     ['mantencion', 'Mantención', 'Plan por kilometraje y tiempo, órdenes de trabajo y reparaciones.'],
     ['bitacora', 'Bitácoras', 'Registro diario del conductor y folios mensuales.']]],
   ['Personas', [
-    ['conductores', 'Conductores', 'Cuentas, vehículo habitual y programas atendidos.'],
+    ['conductores', 'Conductores', 'Datos personales, documentos, vehículo y programas atendidos.'],
     ['horas', 'Alertas de horas', 'Horas que exigirá cada salida a conductores y acompañantes.'],
     ['jornada', 'Horas extras', 'Horas diurnas, nocturnas y jornadas del mes.']]],
   ['Documentos', [
@@ -549,34 +549,24 @@ function corregirViaje(i) {
 // ================= PERSONAS =================
 
 function modConductores(p) {
-  Promise.all([llamar('api_conductores'), llamar('api_calendario', hoyIso())]).then(function (r) {
+  Promise.all([llamar('api_conductores'), llamar('api_calendario', hoyIso()), llamar('api_fichas')]).then(function (r) {
     var lista = r[0], cal = r[1];
+    FICHAS = r[2];
     CONDUCTORES_CACHE = lista;
     var fichas = lista.map(function (c, i) {
       var bloques = [];
       cal.dias.forEach(function (d) { d.bloques.forEach(function (b) { if (b.conductor === c.nombre) bloques.push(b.unidad); }); });
       var progs = bloques.filter(function (u, k) { return bloques.indexOf(u) === k; });
-      return '<article role="button" tabindex="0" onclick="editarConductor(' + i + ')"><div>' + circulo(c.nombre, true) + '<div><h2>' + esc(c.nombre) + (c.activo === 'No' ? ' <span class="etq">Inactivo</span>' : '') + (c.ausencias[0] ? ' <span class="etq aviso">' + (c.ausencias[0].desde <= hoyIso() ? 'Ausente hasta el ' + fechaCorta(c.ausencias[0].hasta) : 'Ausente desde el ' + fechaCorta(c.ausencias[0].desde)) + '</span>' : '') + '</h2><span class="suave peq">' + esc(c.calidadJuridica || 'Calidad jurídica por registrar') + '</span></div></div>' +
+      return '<article role="button" tabindex="0" onclick="verFicha(' + i + ')"><div>' + circulo(c.nombre, true) + '<div><h2>' + esc(c.nombre) + (c.activo === 'No' ? ' <span class="etq">Inactivo</span>' : '') + (c.ausencias[0] ? ' <span class="etq aviso">' + (c.ausencias[0].desde <= hoyIso() ? 'Ausente hasta el ' + fechaCorta(c.ausencias[0].hasta) : 'Ausente desde el ' + fechaCorta(c.ausencias[0].desde)) + '</span>' : '') + '</h2><span class="suave peq">' + esc(c.calidadJuridica || 'Calidad jurídica por registrar') + '</span></div></div>' +
         '<dl><dt>Vehículo habitual</dt><dd>' + esc(c.patenteHabitual || '—') + '</dd><dt>Bloques semana</dt><dd>' + bloques.length + '</dd><dt>Programas</dt><dd>' + (progs.length ? esc(progs.join(', ')) : '—') + '</dd>' +
         '<dt>Cuenta</dt><dd>' + (c.correo ? esc(c.correo) : '<span class="etq aviso">Correo @munirengo.cl por registrar</span>') + '</dd>' +
         '<dt>Licencia</dt><dd>' + (c.claseLicencia ? esc(c.claseLicencia) + (c.licenciaVence ? ', vence ' + fecha(c.licenciaVence) : '') : '<span class="suave">Clase y vencimiento por registrar</span>') + '</dd>' +
         '<dt>Materiales</dt><dd>' + (c.materiales.length ? c.materiales.map(function (m) { return esc(m.implemento); }).join(', ') : '—') + '</dd></dl>' +
         '<div>Horas extras · ' + etqEstado(c.horas.estado) + ' <span class="suave peq">' + hm(c.horas.diurnasMin + c.horas.nocturnasMin) + ' en el mes</span></div></article>';
     });
-    pintar(p, '<div class="fichas">' + fichas.join('') + '</div><p class="nota">Cada conductor entra a la app con su correo @munirengo.cl. Sin correo registrado no puede usarla. Clic en una ficha para editarla.</p>', '',
-      'Cuentas, vehículo habitual y programas atendidos.');
-    if (esCoord()) p.querySelector('.cabecera>div:last-child').insertAdjacentHTML('afterbegin', '<button class="btn sec" onclick="registrarAusencia()">Registrar ausencia</button><button class="btn sec" onclick="entregarMaterial()">Entrega de material</button><button class="btn sec" onclick="editarConductor()">Agregar conductor</button>');
+    pintar(p, '<div class="pila"><div id="tabla-fichas">' + htmlTablaFichas() + '</div><h2 class="sub">Trabajo de la semana</h2><div class="fichas">' + fichas.join('') + '</div><p class="nota">Cada conductor entra a la app con su correo @munirengo.cl. Sin correo registrado no puede usarla.</p></div>', '');
+    if (esCoord()) p.querySelector('.cabecera>div:last-child').insertAdjacentHTML('afterbegin', '<button class="btn sec" onclick="registrarAusencia()">Registrar ausencia</button><button class="btn sec" onclick="entregarMaterial()">Entrega de material</button><button class="btn sec" onclick="verFicha()">Agregar conductor</button>');
   }).catch(fallaEn(p));
-}
-function editarConductor(i) {
-  var c = i === undefined ? null : CONDUCTORES_CACHE[i];
-  var lista = (c ? [] : [{ k: 'nombre', l: 'Nombre completo' }]).concat([
-    { k: 'correo', l: 'Correo institucional', ayuda: '@munirengo.cl' }, { k: 'calidadJuridica', l: 'Calidad jurídica' },
-    { k: 'patenteHabitual', l: 'Vehículo habitual', t: 'select', o: [''].concat((FLOTA_CACHE || []).map(function (v) { return v.patente; })) },
-    { k: 'claseLicencia', l: 'Clase de licencia' }, { k: 'licenciaVence', l: 'Vencimiento de licencia', t: 'date' },
-    { k: 'topeDiurnas', l: 'Tope mensual horas diurnas', t: 'number', ayuda: 'según decreto' }, { k: 'topeNocturnas', l: 'Tope mensual horas nocturnas', t: 'number' },
-    { k: 'activo', l: 'Activo', t: 'select', o: ['Sí', 'No'] }]);
-  editar(c ? esc(c.nombre) : 'Agregar conductor', lista, c || { activo: 'Sí' }, function (d) { var n = c ? c.nombre : String(d.nombre || '').trim(); delete d.nombre; if (!n) return Promise.reject(new Error('Indique el nombre.')); return llamar('api_guardarConductor', n, d); });
 }
 function entregarMaterial() {
   editar('Entrega de material', [{ k: 'conductor', l: 'Conductor', t: 'select', o: CONDUCTORES_CACHE.map(function (c) { return c.nombre; }) },

@@ -355,3 +355,37 @@ function siguientePaso(e) {
   if (e.ahora >= e.finJornada) return { accion: 'terminar' };
   return { accion: 'otro' };
 }
+
+// ---------- Ficha del conductor ----------
+
+/** RUT como '12345678-5', o null si el dígito verificador no corresponde. Acepta puntos, espacios y k minúscula. */
+function limpiarRut(v) {
+  var t = String(v || '').toUpperCase().replace(/[^0-9K]/g, '');
+  if (!/^\d{6,8}[0-9K]$/.test(t)) return null;
+  var cuerpo = String(+t.slice(0, -1)), suma = 0, m = 2;
+  for (var i = cuerpo.length - 1; i >= 0; i--) { suma += +cuerpo.charAt(i) * m; m = m === 7 ? 2 : m + 1; }
+  var dv = 11 - suma % 11;
+  dv = dv === 11 ? '0' : dv === 10 ? 'K' : String(dv);
+  return dv === t.slice(-1) ? cuerpo + '-' + dv : null;
+}
+
+/** Teléfono chileno de 9 dígitos sin el 56, o null. */
+function limpiarTelefono(v) {
+  var t = String(v || '').replace(/\D/g, '');
+  if (t.length === 11 && t.indexOf('56') === 0) t = t.slice(2);
+  return /^[2-9]\d{8}$/.test(t) ? t : null;
+}
+
+/** Años cumplidos a la fecha indicada. */
+function edadEn(nacimiento, hoy) {
+  var e = hoy.getFullYear() - nacimiento.getFullYear();
+  var falta = hoy.getMonth() < nacimiento.getMonth() || (hoy.getMonth() === nacimiento.getMonth() && hoy.getDate() < nacimiento.getDate());
+  return falta ? e - 1 : e;
+}
+
+/** Días que faltan para el próximo cumpleaños (0 = hoy). El 29 de febrero se celebra el 1 de marzo en años no bisiestos. */
+function diasParaCumple(nacimiento, hoy) {
+  var c = new Date(hoy.getFullYear(), nacimiento.getMonth(), nacimiento.getDate());
+  if (diasEntre(hoy, c) < 0) c = new Date(hoy.getFullYear() + 1, nacimiento.getMonth(), nacimiento.getDate());
+  return diasEntre(hoy, c);
+}

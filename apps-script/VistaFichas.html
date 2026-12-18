@@ -1,0 +1,129 @@
+<script>
+/* Tabla de conductores y ficha con sus documentos (sección Conductores). */
+var FICHAS = [];
+var CLASES = ['A1', 'A2', 'A3', 'A4', 'A5', 'B', 'C', 'D', 'E', 'F'];
+var DOCS_FICHA = [['Carnet frente', 'Carnet, frente'], ['Carnet reverso', 'Carnet, reverso'], ['Licencia frente', 'Licencia, frente'], ['Licencia reverso', 'Licencia, reverso'], ['Hoja de vida', 'Hoja de vida del conductor']];
+
+function rutBonito(r) { var m = /^(\d+)-([\dK])$/.exec(r || ''); return m ? m[1].replace(/\B(?=(\d{3})+$)/g, '.') + '-' + m[2] : (r || ''); }
+function telBonito(t) { var m = /^(\d)(\d{4})(\d{4})$/.exec(t || ''); return m ? m[1] + ' ' + m[2] + ' ' + m[3] : (t || ''); }
+function telEnlace(t) { return /^\d{9}$/.test(t) ? '<a href="tel:+56' + t + '">' + telBonito(t) + '</a>' : esc(t); }
+function cumple(iso) { var m = /^\d{4}-(\d{2})-(\d{2})/.exec(iso || ''); return m ? +m[2] + ' de ' + MESES[+m[1] - 1] : ''; }
+function archivoDe(f, tipo) { return f.archivos.filter(function (a) { return a.tipo === tipo; })[0]; }
+/** Un PDF en «frente» puede traer las dos caras. */
+function docCompleto(f, cual) {
+  var fr = archivoDe(f, cual + ' frente');
+  return !!fr && (fr.formato === 'application/pdf' || !!archivoDe(f, cual + ' reverso'));
+}
+function faltantes(f) {
+  return [['rut', 'RUT'], ['telefono', 'número de contacto'], ['correo', 'correo'], ['claseLicencia', 'tipo de licencia'], ['nacimiento', 'fecha de nacimiento'], ['emergenciaTelefono', 'contacto de emergencia']]
+    .filter(function (x) { return !f[x[0]]; }).map(function (x) { return x[1]; })
+    .concat(docCompleto(f, 'Carnet') ? [] : ['carnet'], docCompleto(f, 'Licencia') ? [] : ['foto de licencia'], archivoDe(f, 'Hoja de vida') ? [] : ['hoja de vida']);
+}
+
+function htmlTablaFichas() {
+  var nada = '<span class="suave">Por registrar</span>', coord = esCoord();
+  var filas = FICHAS.map(function (f, i) {
+    var dias = f.licenciaVence ? Math.round((new Date(f.licenciaVence.slice(0, 10)) - new Date(hoyIso())) / 86400000) : null;
+    function doc(cual) {
+      var hay = archivoDe(f, cual + ' frente') || archivoDe(f, cual + ' reverso');
+      return hay ? '<button class="btn sec chico" onclick="verDocumentos(' + i + ',\'' + cual + '\')">' + cual + '</button>' + (docCompleto(f, cual) ? '' : '<span class="etq aviso">Falta un lado</span>') : '<span class="suave">' + cual + ' por subir</span>';
+    }
+    var hv = archivoDe(f, 'Hoja de vida');
+    return '<tr><th scope="row"><button class="nombre" onclick="verFicha(' + i + ')">' + esc(f.nombre) + '</button>' + (f.activo === 'No' ? ' <span class="etq">Inactivo</span>' : '') + '</th>' +
+      '<td class="num">' + (esc(rutBonito(f.rut)) || nada) + '</td><td class="num">' + (telEnlace(f.telefono) || nada) + '</td>' +
+      '<td>' + (f.correo ? '<a href="mailto:' + esc(f.correo) + '">' + esc(f.correo).replace('@', '<wbr>@') + '</a>' : nada) + '</td><td class="num">' + (f.patenteHabitual ? '<b>' + esc(f.patenteHabitual) + '</b>' : '<span class="suave">Sin asignar</span>') + '</td>' +
+      '<td>' + (f.claseLicencia ? '<b>' + esc(f.claseLicencia) + '</b>' : nada) + (dias === null ? '' : dias < 0 ? '<div><span class="etq mal">Vencida</span></div>' : '<div class="suave peq">vence ' + fecha(f.licenciaVence) + '</div>') + '</td>' +
+      '<td>' + (f.nacimiento ? '<b>' + f.edad + ' años</b><div class="suave peq">' + cumple(f.nacimiento) + '</div>' + (f.cumpleEn === 0 ? '<span class="etq info">Hoy está de cumpleaños</span>' : f.cumpleEn <= 7 ? '<span class="etq info">Cumple en ' + f.cumpleEn + (f.cumpleEn === 1 ? ' día' : ' días') + '</span>' : '') : nada) + '</td>' +
+      '<td class="num emer">' + (telEnlace(f.emergenciaTelefono) || nada) + (f.emergenciaNombre ? '<div class="suave peq">' + esc(f.emergenciaNombre) + (f.emergenciaParentesco ? ', ' + esc(f.emergenciaParentesco.toLowerCase()) : '') + '</div>' : '') + '</td>' +
+      '<td><div class="docs">' + doc('Carnet') + doc('Licencia') + '</div></td>' +
+      '<td>' + (hv ? '<button class="btn sec chico" onclick="verDocumentos(' + i + ',\'Hoja de vida\')">Ver</button>' + (f.hojaVidaFecha ? '<div class="suave peq">emitida ' + fecha(f.hojaVidaFecha) + '</div>' : '') : '<span class="suave">Por subir</span>') + '</td></tr>';
+  });
+  var act = FICHAS.filter(function (f) { return f.activo !== 'No'; }), ok = act.filter(function (f) { return !faltantes(f).length; }).length;
+  return seccion('Datos y documentos', ok + ' de ' + act.length + ' fichas completas. ' + (coord ? 'Toque un nombre para completar o corregir su ficha.' : 'Toque un nombre para ver su ficha.'),
+    tabla(['Nombre', 'RUT', 'Contacto', 'Correo', 'Vehículo que conduce', 'Licencia', 'Edad y cumpleaños', 'Contacto de emergencia', 'Carnet y licencia', 'Hoja de vida'], filas, 'Aún no hay conductores.').replace('class="tabla"', 'class="tabla t-fichas"'));
+}
+
+/** Muestra un documento dentro de el. Los PDF se descargan: el portal corre en un marco que no puede abrirlos. */
+function mostrarArchivo(id, el) {
+  el.innerHTML = '<span class="suave peq">Abriendo…</span>';
+  return llamar('api_verArchivo', id).then(function (a) {
+    el.innerHTML = a.formato === 'application/pdf' ? '<a class="btn sec" download="' + esc(a.nombre) + '.pdf">Descargar PDF</a>' : '<img alt="' + esc(a.nombre) + '">';
+    if (a.formato !== 'application/pdf') { el.firstChild.src = a.dataUrl; return; }
+    return fetch(a.dataUrl).then(function (r) { return r.blob(); }).then(function (b) { el.firstChild.href = URL.createObjectURL(b); });
+  }).catch(function (e) { el.innerHTML = ''; fallo(e); });
+}
+function verDocumentos(i, cual) {
+  var f = FICHAS[i], lista = DOCS_FICHA.filter(function (d) { return d[0].indexOf(cual) === 0 && archivoDe(f, d[0]); });
+  modal('<h2>' + esc(cual) + ' de ' + esc(f.nombre) + '</h2>' + lista.map(function (d) { return '<h3>' + d[1] + ' <span class="suave peq">subido ' + fecha(archivoDe(f, d[0]).fecha) + '</span></h3><div class="visor" data-id="' + archivoDe(f, d[0]).id + '"></div>'; }).join('') +
+    '<p class="nota">Documento personal. La consulta queda registrada.</p><div class="acciones"><button class="btn" onclick="cerrarModal()">Cerrar</button></div>', function (m) {
+    m.querySelectorAll('.visor').forEach(function (v) { mostrarArchivo(v.dataset.id, v); });
+  });
+}
+
+function verFicha(i) {
+  var nuevo = i === undefined, f = nuevo ? { archivos: [], activo: 'Sí' } : FICHAS[i], coord = esCoord();
+  var trabajo = nuevo ? {} : CONDUCTORES_CACHE.filter(function (c) { return c.nombre === f.nombre; })[0] || {};
+  var tiene = String(f.claseLicencia || '').split(/[,\s]+/);
+  var patentes = [''].concat((FLOTA_CACHE || []).map(function (v) { return v.patente; }));
+  var v = { nombre: f.nombre, rut: rutBonito(f.rut), telefono: telBonito(f.telefono), correo: f.correo, nacimiento: f.nacimiento, patenteHabitual: f.patenteHabitual, licenciaVence: f.licenciaVence,
+    emergenciaNombre: f.emergenciaNombre, emergenciaParentesco: f.emergenciaParentesco, emergenciaTelefono: telBonito(f.emergenciaTelefono), hojaVidaFecha: f.hojaVidaFecha,
+    calidadJuridica: trabajo.calidadJuridica, topeDiurnas: trabajo.topeDiurnas, topeNocturnas: trabajo.topeNocturnas, activo: f.activo || 'Sí' };
+  modal('<h2>' + (nuevo ? 'Agregar conductor' : esc(f.nombre)) + '</h2><form id="fic" novalidate onsubmit="return false">' +
+    '<h3>Datos personales</h3>' + campos((nuevo ? [{ k: 'nombre', l: 'Nombre completo' }] : []).concat([{ k: 'rut', l: 'RUT', ayuda: 'con dígito verificador' }, { k: 'nacimiento', l: 'Fecha de nacimiento', t: 'date' },
+      { k: 'telefono', l: 'Número de contacto', t: 'tel', ayuda: '9 dígitos' }, { k: 'correo', l: 'Correo', t: 'email', ayuda: '@munirengo.cl' }]), v) +
+    '<h3>Contacto de emergencia</h3>' + campos([{ k: 'emergenciaNombre', l: 'Nombre' }, { k: 'emergenciaParentesco', l: 'Parentesco' }, { k: 'emergenciaTelefono', l: 'Número de emergencia', t: 'tel', ayuda: '9 dígitos' }], v) +
+    '<h3>Licencia y vehículo</h3><fieldset class="clases"><legend>Tipo de licencia</legend>' + CLASES.map(function (c) { return '<label><input type="checkbox" data-clase="' + c + '"' + (tiene.indexOf(c) >= 0 ? ' checked' : '') + '>' + c + '</label>'; }).join('') + '</fieldset>' +
+    campos([{ k: 'licenciaVence', l: 'Vencimiento de la licencia', t: 'date' }, { k: 'patenteHabitual', l: 'Vehículo que conduce', t: 'select', o: patentes }, { k: 'hojaVidaFecha', l: 'Emisión de la hoja de vida', t: 'date' }], v) +
+    '<details class="mas"><summary>Contrato y horas extras</summary>' + campos([{ k: 'calidadJuridica', l: 'Calidad jurídica' }, { k: 'activo', l: 'Activo', t: 'select', o: ['Sí', 'No'] },
+      { k: 'topeDiurnas', l: 'Tope mensual horas diurnas', t: 'number', ayuda: 'según decreto' }, { k: 'topeNocturnas', l: 'Tope mensual horas nocturnas', t: 'number' }], v) + '</details></form>' +
+    '<h3>Documentos</h3>' + (nuevo ? '<p class="nota">Guarde la ficha y después ábrala para subir el carnet, la licencia y la hoja de vida.</p>' : '<div class="ranuras"></div><p class="nota">Foto o PDF de hasta 8 MB. Se guardan apenas los elige. Al subir uno nuevo, el anterior pasa a la papelera de Drive.</p>') +
+    '<div class="acciones"><button class="btn sec" onclick="cerrarModal()">' + (coord ? 'Cancelar' : 'Cerrar') + '</button>' + (coord ? '<button class="btn" id="fi-ok">Guardar</button>' : '') + '</div>', function (m) {
+    if (!nuevo) pintarRanuras(m.querySelector('.ranuras'), f);
+    if (!coord) { m.querySelectorAll('#fic input,#fic select').forEach(function (x) { x.disabled = true; }); return; }
+    var otra = tiene.filter(function (t) { return t && CLASES.indexOf(t) < 0; }); // clases escritas a mano que no están en la lista
+    m.querySelector('#fi-ok').onclick = function () {
+      var d = datosDe(m.querySelector('#fic')), n = nuevo ? d.nombre : f.nombre;
+      delete d.nombre;
+      d.claseLicencia = Array.prototype.map.call(m.querySelectorAll('[data-clase]:checked'), function (x) { return x.dataset.clase; }).concat(otra).join(', ');
+      conBoton(this, llamar('api_guardarFicha', n, d, nuevo)).then(function () { cerrarModal(); tostada('Ficha guardada.'); CONDUCTORES_CACHE = null; recargar(); }, function () {});
+    };
+  });
+}
+
+function pintarRanuras(el, f) {
+  var coord = esCoord();
+  el.innerHTML = DOCS_FICHA.map(function (d) {
+    var a = archivoDe(f, d[0]);
+    return '<div class="ranura" data-tipo="' + d[0] + '"><div><b>' + d[1] + '</b><span class="suave peq">' + (a ? 'Subido ' + fecha(a.fecha) : 'Por subir') + '</span></div><div class="acc">' +
+      (a ? '<button type="button" class="btn sec chico" data-ver="' + a.id + '">Ver</button>' : '') +
+      (coord ? '<label class="btn ' + (a ? 'sec ' : '') + 'chico">' + (a ? 'Cambiar' : 'Subir') + '<input type="file" accept="image/*,application/pdf" aria-label="' + (a ? 'Cambiar ' : 'Subir ') + d[1] + '"></label>' : '') +
+      (a && coord ? '<button type="button" class="btn peligro chico" data-quitar="' + a.id + '">Quitar</button>' : '') + '</div><div class="visor"></div></div>';
+  }).join('');
+  el.querySelectorAll('[data-ver]').forEach(function (b) { b.onclick = function () { mostrarArchivo(b.dataset.ver, b.closest('.ranura').querySelector('.visor')); }; });
+  el.querySelectorAll('[data-quitar]').forEach(function (b) {
+    b.onclick = function () {
+      if (b.dataset.seguro !== '1') { b.dataset.seguro = '1'; b.textContent = '¿Quitar? Confirme'; return; }
+      conBoton(b, llamar('api_quitarArchivo', b.dataset.quitar)).then(function () { f.archivos = f.archivos.filter(function (a) { return a.id !== b.dataset.quitar; }); refrescar(); }, function () {});
+    };
+  });
+  el.querySelectorAll('input[type=file]').forEach(function (inp) {
+    inp.onchange = function () {
+      var x = inp.files[0], r = inp.closest('.ranura'), tipo = r.dataset.tipo, estado = r.querySelector('span');
+      if (!x) return;
+      if (x.size > 8 * 1048576 && x.type === 'application/pdf') { fallo('El PDF supera los 8 MB.'); inp.value = ''; return; }
+      estado.textContent = 'Subiendo…'; r.querySelector('.acc').inert = true;
+      (x.type === 'application/pdf' ? leerArchivo(x) : reducirImagen(x, 1800)).then(function (url) { return llamar('api_subirArchivo', f.nombre, tipo, url); }).then(function (a) {
+        f.archivos = f.archivos.filter(function (y) { return y.tipo !== tipo; }).concat(a); tostada(tipo + ': guardado.'); refrescar();
+      }).catch(function (e) { fallo(e); refrescar(); });
+    };
+  });
+  function refrescar() {
+    if (el.isConnected) pintarRanuras(el, f);
+    var t = document.getElementById('tabla-fichas');
+    if (t && FICHAS.indexOf(f) >= 0) t.innerHTML = htmlTablaFichas();
+  }
+}
+function leerArchivo(x) {
+  return new Promise(function (ok, mal) { var l = new FileReader(); l.onload = function () { ok(l.result); }; l.onerror = function () { mal(new Error('No se pudo leer el archivo.')); }; l.readAsDataURL(x); });
+}
+</script>

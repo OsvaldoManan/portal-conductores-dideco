@@ -23,7 +23,7 @@ function abrirPortal() {
 }
 
 var COLUMNAS_TEXTO = ['id', 'patente', 'patenteHabitual', 'salida', 'regreso', 'horaSalida', 'horaLlegada', 'entrada',
-  'inicioColacion', 'finColacion', 'ultimoFolio', 'idSolicitud', 'idOT', 'valor', 'clave'];
+  'inicioColacion', 'finColacion', 'ultimoFolio', 'idSolicitud', 'idOT', 'valor', 'clave', 'rut', 'telefono', 'emergenciaTelefono'];
 
 function instalar() {
   var libroActual = libro();
