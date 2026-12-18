@@ -58,8 +58,9 @@ function _fila(cab, obj) {
   return cab.map(function (c) {
     var v = obj[c];
     if (v === undefined || v === null) return '';
-    if (Array.isArray(v)) return v.join(', ');
-    return v;
+    if (Array.isArray(v)) v = v.join(', ');
+    // Un texto que empieza con = se guardaría como fórmula: el espacio lo deja como texto
+    return typeof v === 'string' && v.charAt(0) === '=' ? ' ' + v : v;
   });
 }
 
@@ -90,11 +91,13 @@ function actualizar(tabla, campoClave, valorClave, cambios) {
 }
 
 /** Borra la fila con ese id. */
-function eliminar(tabla, id) {
+function eliminar(tabla, id) { return _borrarFila(tabla, 'id', id); }
+
+function _borrarFila(tabla, campo, valor) {
   return conBloqueo(function () {
     delete _cache[tabla];
-    var o = buscar(tabla, 'id', id);
-    if (!o) throw new Error('No existe ' + id + '.');
+    var o = buscar(tabla, campo, valor);
+    if (!o) throw new Error('No existe ' + valor + '.');
     hoja(tabla).deleteRow(o._fila);
     delete _cache[tabla];
     return o;

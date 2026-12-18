@@ -193,6 +193,8 @@ function api_inicio() {
     var lic = fechaDe(c.licenciaVence);
     if (lic && diasEntre(hoy, lic) <= u.vencimientoAvisoDias) alertas.push({ nivel: diasEntre(hoy, lic) < 0 ? 'alta' : 'media', modulo: 'conductores', texto: c.nombre + ': licencia ' + (diasEntre(hoy, lic) < 0 ? 'vencida' : 'vence en ' + diasEntre(hoy, lic) + ' días') + '.' });
   });
+  var fichas = leer('Envios_ficha').filter(function (e) { return e.estado === 'Por revisar'; });
+  if (fichas.length) alertas.push({ nivel: 'media', modulo: 'conductores', texto: fichas.length === 1 ? fichas[0].conductor + ' envió sus datos y espera la revisión de Coordinación.' : fichas.length + ' conductores enviaron sus datos y esperan la revisión de Coordinación.' });
   var ots = leer('Ordenes_trabajo').filter(function (o) { return o.estado !== 'Cerrada'; });
   var enCurso = leer('Viajes').filter(function (v) { return v.estado === 'En curso'; });
   var borradores = leer('Documentos').filter(function (d) { return d.estado === 'Borrador'; });
@@ -213,7 +215,7 @@ function api_inicio() {
   return paraCliente({
     alertas: alertas.sort(function (a, b) { return a.nivel === b.nivel ? 0 : a.nivel === 'alta' ? -1 : 1; }),
     cifras: { pendientes: pendientes.length, salidasHoy: salidasHoy.length, enCurso: enCurso.length, otAbiertas: ots.length, borradores: borradores.length, kmMes: kmMes,
-      flota: flota.length, operativas: operativas.length, mantProgramar: mantProgramar, revisiones: revisiones, alertasHoras: _alertasHoras().alertas.length, reemplazos: porCubrir.length },
+      flota: flota.length, operativas: operativas.length, mantProgramar: mantProgramar, revisiones: revisiones, alertasHoras: _alertasHoras().alertas.length, reemplazos: porCubrir.length, fichas: fichas.length },
     salidasHoy: salidasHoy, enCurso: enCurso, hoyCal: hoyCal, linea: _linea(hoy), hitos: _hitos(hoy, fer, u)
   });
 }
@@ -764,6 +766,14 @@ function _conductorActual() {
   return c;
 }
 
+/** Qué recordarle sobre sus datos en la pantalla Hoy: 'devuelta', 'falta' o nada. */
+function _avisoFicha(c) {
+  var e = buscar('Envios_ficha', 'conductor', c.nombre);
+  if (e) return e.estado === 'Devuelto' ? 'devuelta' : e.estado === 'Por revisar' ? '' : 'falta';
+  var f = buscar('Fichas', 'conductor', c.nombre);
+  return f && f.rut && f.telefono && f.emergenciaTelefono ? '' : 'falta';
+}
+
 function api_hoy() {
   var c = _conductorActual();
   var hoy = _hoy(), iso = isoFecha(hoy);
@@ -792,7 +802,7 @@ function api_hoy() {
   });
   return paraCliente({
     paso: paso, km: km,
-    conductor: { nombre: c.nombre, patenteHabitual: c.patenteHabitual },
+    conductor: { nombre: c.nombre, patenteHabitual: c.patenteHabitual }, ficha: _avisoFicha(c),
     fecha: fechaLarga(hoy),
     bloques: bloques, salidas: salidas,
     proximas: proximas,

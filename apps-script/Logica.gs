@@ -383,6 +383,20 @@ function edadEn(nacimiento, hoy) {
   return falta ? e - 1 : e;
 }
 
+/** Nombre o parentesco escrito por una persona: letras, espacios y puntuación simple. Devuelve el texto limpio o null. */
+function limpiarNombre(t) {
+  t = String(t || '').trim().replace(/\s+/g, ' ');
+  return t.length <= 60 && /^[A-Za-zÀ-ÿ][A-Za-zÀ-ÿ .,'()-]+$/.test(t) ? t : null;
+}
+
+/** Clases de licencia chilenas en el orden oficial, sin repetir. null si hay alguna que no existe. */
+var CLASES_LICENCIA = ['A1', 'A2', 'A3', 'A4', 'A5', 'B', 'C', 'D', 'E', 'F'];
+function limpiarClases(t) {
+  var l = String(t || '').toUpperCase().split(/[,\s]+/).filter(Boolean);
+  if (l.some(function (c) { return CLASES_LICENCIA.indexOf(c) < 0; })) return null;
+  return CLASES_LICENCIA.filter(function (c) { return l.indexOf(c) >= 0; }).join(', ');
+}
+
 /** Días que faltan para el próximo cumpleaños (0 = hoy). El 29 de febrero se celebra el 1 de marzo en años no bisiestos. */
 function diasParaCumple(nacimiento, hoy) {
   var c = new Date(hoy.getFullYear(), nacimiento.getMonth(), nacimiento.getDate());

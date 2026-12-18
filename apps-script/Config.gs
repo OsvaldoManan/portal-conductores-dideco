@@ -21,6 +21,10 @@ var ESQUEMA = {
     'topeDiurnas', 'topeNocturnas', 'activo'],
   Fichas: ['conductor', 'rut', 'telefono', 'nacimiento', 'emergenciaNombre', 'emergenciaParentesco', 'emergenciaTelefono', 'hojaVidaFecha'],
   Archivos_conductor: ['id', 'conductor', 'tipo', 'fecha', 'formato', 'archivoId', 'subidoPor'],
+  // Lo que envía cada conductor espera aquí hasta que Coordinación lo aprueba
+  Envios_ficha: ['conductor', 'version', 'enviado', 'estado', 'nota', 'rut', 'telefono', 'nacimiento', 'emergenciaNombre', 'emergenciaParentesco',
+    'emergenciaTelefono', 'claseLicencia', 'licenciaVence', 'hojaVidaFecha'],
+  Archivos_enviados: ['id', 'conductor', 'tipo', 'fecha', 'formato', 'archivoId', 'subidoPor'],
   Usuarios: ['correo', 'nombre', 'perfil', 'unidad'],
   Calendarizacion: ['dia', 'bloque', 'unidad', 'conductor'],
   Solicitudes: ['id', 'recibida', 'solicitante', 'correoSolicitante', 'unidad', 'motivo', 'destino', 'fueraComuna',
@@ -45,13 +49,13 @@ var ESQUEMA = {
 
 /** Prefijo de identificador por pestaña. */
 var PREFIJOS = { Solicitudes: 'S-', Viajes: 'V-', Jornadas: 'J-', Mantenciones: 'M-', Ordenes_trabajo: 'OT-',
-  Fotos: 'F-', Materiales: 'MT-', Documentos: 'D-', Ausencias: 'A-', Reemplazos: 'R-', Archivos_conductor: 'AC-' };
+  Fotos: 'F-', Materiales: 'MT-', Documentos: 'D-', Ausencias: 'A-', Reemplazos: 'R-', Archivos_conductor: 'AC-', Archivos_enviados: 'AE-' };
 
 var TIPOS_AUSENCIA = ['Vacaciones', 'Permiso administrativo', 'Licencia médica', 'Capacitación', 'Otra'];
 
 /** Columnas que se guardan como fecha (el resto de horas se guarda como texto HH:mm). */
 var COLUMNAS_FECHA = ['fechaUltimaMantencion', 'revisionVence', 'soapVence', 'permisoVence', 'licenciaVence',
-  'recibida', 'fecha', 'apertura', 'cierre', 'creado', 'resueltaEl', 'desde', 'hasta', 'nacimiento', 'hojaVidaFecha'];
+  'recibida', 'fecha', 'apertura', 'cierre', 'creado', 'resueltaEl', 'desde', 'hasta', 'nacimiento', 'hojaVidaFecha', 'enviado'];
 
 var DESCRIPCION_UMBRALES = {
   topeAlerta: 'Alerta al porcentaje del tope de horas extras (0,8 = 80 %)',

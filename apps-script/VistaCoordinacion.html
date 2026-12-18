@@ -160,7 +160,7 @@ function editar(titulo, lista, valores, guardar) {
 function modInicio(p) {
   llamar('api_inicio').then(function (d) {
     var c = d.cifras;
-    insignia('solicitudes', c.pendientes); insignia('documentos', c.borradores); insignia('horas', c.alertasHoras); insignia('reemplazos', c.reemplazos);
+    insignia('solicitudes', c.pendientes); insignia('documentos', c.borradores); insignia('horas', c.alertasHoras); insignia('reemplazos', c.reemplazos); insignia('conductores', esCoord() ? c.fichas : 0);
     var man = d.hoyCal.filter(function (b) { return b.bloque === 'Mañana'; }), tar = d.hoyCal.filter(function (b) { return b.bloque !== 'Mañana'; });
     var disp = c.flota ? Math.round(c.operativas / c.flota * 100) : 0;
     var kpis = '<div class="kpis">' +
@@ -553,6 +553,7 @@ function modConductores(p) {
   Promise.all([llamar('api_conductores'), llamar('api_calendario', hoyIso()), llamar('api_fichas')]).then(function (r) {
     var lista = r[0], cal = r[1];
     FICHAS = r[2];
+    insignia('conductores', FICHAS.filter(function (f) { return f.envio; }).length);
     CONDUCTORES_CACHE = lista;
     var fichas = lista.map(function (c, i) {
       var bloques = [];
@@ -565,7 +566,7 @@ function modConductores(p) {
         '<dt>Materiales</dt><dd>' + (c.materiales.length ? c.materiales.map(function (m) { return esc(m.implemento); }).join(', ') : '—') + '</dd></dl>' +
         '<div>Horas extras · ' + etqEstado(c.horas.estado) + ' <span class="suave peq">' + hm(c.horas.diurnasMin + c.horas.nocturnasMin) + ' en el mes</span></div></article>';
     });
-    pintar(p, '<div class="pila"><div id="tabla-fichas">' + htmlTablaFichas() + '</div><h2 class="sub">Trabajo de la semana</h2><div class="fichas">' + fichas.join('') + '</div><p class="nota">Cada conductor entra a la app con su correo @munirengo.cl. Sin correo registrado no puede usarla.</p></div>', '');
+    pintar(p, '<div class="pila">' + htmlPorRevisar() + '<div id="tabla-fichas">' + htmlTablaFichas() + '</div><h2 class="sub">Trabajo de la semana</h2><div class="fichas">' + fichas.join('') + '</div><p class="nota">Cada conductor entra a la app con su correo @munirengo.cl. Sin correo registrado no puede usarla.</p></div>', '');
     if (esCoord()) p.querySelector('.cabecera>div:last-child').insertAdjacentHTML('afterbegin', '<button class="btn sec" onclick="registrarAusencia()">Registrar ausencia</button><button class="btn sec" onclick="entregarMaterial()">Entrega de material</button><button class="btn sec" onclick="verFicha()">Agregar conductor</button>');
   }).catch(fallaEn(p));
 }

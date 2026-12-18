@@ -226,6 +226,16 @@ details.peq{margin-bottom:10px} details.peq summary{cursor:pointer;font-weight:6
 .foto.hecha{border-style:solid;background:var(--verde-claro);color:var(--verde)}
 .foto input{display:none}
 
+/* Mis datos (celular) y revisión de envíos */
+.sin{border:0;padding:0;margin:0;min-width:0} .sin .tarjeta{margin-bottom:12px} .sin h2{margin:0 0 10px}
+.estado-f{display:flex;flex-direction:column;align-items:flex-start;gap:6px;background:var(--azul-claro);color:var(--azul-osc);border-radius:var(--radio);padding:14px 16px;margin-bottom:12px;font-size:14.5px;line-height:1.45} .estado-f b{font-size:16px}
+.estado-f.mal{background:var(--rojo-claro);color:var(--rojo)} .estado-f.aviso{background:var(--ambar-claro);color:var(--ambar)} .estado-f.ok{background:var(--verde-claro);color:var(--verde)}
+.recordar{display:flex;flex-direction:column;gap:2px;width:100%;margin-top:12px;text-align:left;font:inherit;background:var(--ambar-claro);color:var(--ambar);border:0;border-radius:var(--radio);padding:14px 16px;cursor:pointer} .recordar b{font-size:15.5px;text-decoration:underline;text-underline-offset:3px} .recordar span{font-size:13.5px}
+.comparar{margin:12px 0 0} .comparar>div{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:4px 14px;padding:9px 0;border-top:1px solid var(--linea2);font-size:14px} .comparar dt{color:var(--suave)} .comparar dd{margin:0;display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;overflow-wrap:anywhere}
+@media (max-width:520px){.movil .ranura{grid-template-columns:minmax(0,1fr)} .movil .ranura .acc{justify-content:flex-start} .movil .ranura .btn{min-height:44px;padding:0 16px;display:inline-flex;align-items:center}}
+
+.cubrir.por-revisar{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;border-left-color:var(--azul)}
+
 /* Tabla y ficha de conductores */
 .sub{font-size:18px;margin:12px 0 0}
 .t-fichas{font-size:13px} .t-fichas td,.t-fichas th{padding-left:9px;padding-right:9px} .t-fichas thead th{white-space:normal;vertical-align:bottom;line-height:1.3;letter-spacing:.02em} .t-fichas td.num,.t-fichas td .peq,.t-fichas td .suave{white-space:nowrap} .t-fichas td.emer .peq{white-space:normal}

@@ -7,7 +7,7 @@ function vistaConductor() {
   $app.innerHTML = '<div class="movil"><div class="movil-cab"><b id="c-nombre">' + esc(SESION.usuario.nombre) + '</b><span id="c-fecha">Conductor DIDECO</span></div>' +
     '<div class="movil-cuerpo" id="c-cuerpo"><div class="cargando">Cargando…</div></div></div>' +
     '<nav class="abajo"><div>' +
-    [['hoy', '🚐', 'Hoy'], ['jornada', '🕘', 'Jornada'], ['vehiculo', '📷', 'Vehículo'], ['mes', '📋', 'Mi mes']].map(function (p) {
+    [['hoy', '🚐', 'Hoy'], ['jornada', '🕘', 'Jornada'], ['vehiculo', '📷', 'Vehículo'], ['mes', '📋', 'Mi mes'], ['datos', '👤', 'Mis datos']].map(function (p) {
       return '<button data-p="' + p[0] + '"><i aria-hidden="true">' + p[1] + '</i>' + p[2] + '</button>';
     }).join('') + '</div></nav>';
   $app.querySelectorAll('.abajo button').forEach(function (b) { b.onclick = function () { irC(b.dataset.p); }; });
@@ -35,6 +35,7 @@ function irC(p) {
   if (p === 'jornada') c.innerHTML = htmlJornada();
   if (p === 'vehiculo') { c.innerHTML = htmlVehiculo(); montarFotos(c); }
   if (p === 'mes') { c.innerHTML = '<div class="cargando">Cargando…</div>'; cargarMes(c); }
+  if (p === 'datos') { c.innerHTML = '<div class="cargando">Cargando…</div>'; cargarMisDatos(c); }
   window.scrollTo(0, 0);
 }
 
@@ -106,6 +107,7 @@ function cerrarViaje() {
 
 function htmlHoy() {
   var d = HOY, h = htmlPaso(d) + htmlOtras(d);
+  if (d.ficha) h += '<button class="recordar" onclick="irC(\'datos\')"><b>' + (d.ficha === 'devuelta' ? 'Corrija sus datos' : 'Complete sus datos') + '</b><span>' + (d.ficha === 'devuelta' ? 'Coordinación dejó una observación.' : 'Faltan sus datos personales y documentos.') + '</span></button>';
   var puedeSalir = ['llegar', 'entrada', 'finColacion', 'fin'].indexOf(d.paso.accion) < 0;
   // El resto del día, sin repetir lo que ya está en el botón principal
   var resto = d.salidas.filter(function (s) { return !s.hecha && !(d.paso.accion === 'salida' && d.paso.id === s.id); }).map(function (s) {
@@ -202,6 +204,59 @@ function montarFotos(c) {
       }).then(function (r) { tostada('Foto guardada.'); recargarHoy(r); }).catch(fallo);
     };
   });
+}
+
+// ----- Mis datos: el conductor completa su ficha y la envía a revisión -----
+var MI_FICHA = null, BORRADOR = null; // BORRADOR: lo escrito y sin enviar, para no perderlo al cambiar de pestaña
+
+function cargarMisDatos(c, ya) {
+  (ya ? Promise.resolve(ya) : llamar('api_miFicha')).then(function (f) {
+    if (PESTANA_C !== 'datos') return;
+    MI_FICHA = f;
+    var e = f.envio, revision = e.estado === 'Por revisar', v = BORRADOR || (e.version ? e : f);
+    var vista = { archivos: f.archivos.filter(function (a) { return !e.archivos.some(function (x) { return x.tipo === a.tipo; }); }).concat(e.archivos) };
+    var tiene = String(v.claseLicencia || '').split(/[,\s]+/);
+    var estado = revision ? '<div class="estado-f"><b>En revisión</b><span>Lo envió el ' + fecha(e.enviado) + '. Le avisaremos por correo cuando esté listo.</span><button class="btn sec" id="md-corregir">Corregir mi envío</button></div>'
+      : e.estado === 'Devuelto' ? '<div class="estado-f mal"><b>Coordinación pidió una corrección</b><span>' + esc(e.nota) + '</span></div>'
+      : e.estado ? '<div class="estado-f aviso"><b>Sin enviar</b><span>Corrija lo que necesite y vuelva a enviar.</span></div>'
+      : f.rut ? '<div class="estado-f ok"><b>Sus datos están registrados</b><span>Si algo cambió, corríjalo y envíelo de nuevo.</span></div>'
+      : '<div class="estado-f aviso"><b>Complete sus datos</b><span>Coordinación los revisa antes de registrarlos.</span></div>';
+    c.innerHTML = estado + '<form id="md" novalidate onsubmit="return false"><fieldset class="sin"' + (revision ? ' disabled' : '') + '>' +
+      '<div class="tarjeta"><h2>Datos personales</h2>' + campos([{ k: 'rut', l: 'RUT', ayuda: 'con dígito verificador' }, { k: 'nacimiento', l: 'Fecha de nacimiento', t: 'date' }, { k: 'telefono', l: 'Número de contacto', t: 'tel', ayuda: '9 dígitos' }],
+        { rut: rutBonito(v.rut), nacimiento: v.nacimiento, telefono: telBonito(v.telefono) }) +
+      '<p class="nota">Correo: ' + esc(f.correo) + '<br>Vehículo: ' + esc(f.patenteHabitual || 'sin asignar') + '<br>Para cambiarlos, hable con Coordinación.</p></div>' +
+      '<div class="tarjeta"><h2>Contacto de emergencia</h2>' + campos([{ k: 'emergenciaNombre', l: 'Nombre' }, { k: 'emergenciaParentesco', l: 'Parentesco', ayuda: 'por ejemplo, hermana' }, { k: 'emergenciaTelefono', l: 'Número', t: 'tel', ayuda: '9 dígitos' }],
+        { emergenciaNombre: v.emergenciaNombre, emergenciaParentesco: v.emergenciaParentesco, emergenciaTelefono: telBonito(v.emergenciaTelefono) }) + '<p class="nota">Avísele que entregará su número.</p></div>' +
+      '<div class="tarjeta"><h2>Licencia de conducir</h2>' + htmlClases(tiene) + campos([{ k: 'licenciaVence', l: 'Vencimiento', t: 'date' }], v) + '</div>' +
+      '<div class="tarjeta"><h2>Documentos</h2><p class="nota" style="margin-top:0">Saque la foto con buena luz y que se lea completa. También puede subir un PDF.</p><div class="ranuras"></div>' +
+      campos([{ k: 'hojaVidaFecha', l: 'Fecha de emisión de la hoja de vida', t: 'date' }], v) + '</div></fieldset></form>' +
+      (revision ? '' : '<p class="nota" id="md-faltan"></p><button class="btn grande" id="md-enviar">Enviar a revisión</button>') +
+      '<p class="nota">Sus datos se usan solo para administrar la flota y avisar a su familia en una emergencia. Los ven Coordinación y Dirección.</p>';
+    var form = c.querySelector('#md');
+    function leer() { var d = datosDe(form); d.claseLicencia = clasesDe(form); return d; }
+    form.oninput = function (ev) { if (ev.target.type !== 'file') BORRADOR = leer(); };
+    function faltanDocs() {
+      var p = c.querySelector('#md-faltan'); if (!p) return;
+      var l = (docCompleto(vista, 'Carnet') ? [] : ['carnet por ambos lados']).concat(docCompleto(vista, 'Licencia') ? [] : ['licencia por ambos lados'], archivoDe(vista, 'Hoja de vida') ? [] : ['hoja de vida']);
+      p.textContent = l.length ? 'Por subir: ' + l.join(', ') + '. Puede enviar ahora y subir el resto después.' : '';
+    }
+    pintarRanuras(c.querySelector('.ranuras'), vista, {
+      editar: !revision, ver: 'api_verMiArchivo',
+      subir: function (tipo, url) { return llamar('api_subirMiArchivo', tipo, url); },
+      quitar: function (id) { return llamar('api_quitarMiArchivo', id); },
+      puedeQuitar: function (a) { return String(a.id).indexOf('AE-') === 0; },
+      detalle: function (a) { return String(a.id).indexOf('AE-') === 0 ? (revision ? 'En revisión' : 'Listo para enviar') : 'Registrado el ' + fecha(a.fecha); },
+      alCambiar: function (tipo) {
+        // Al quitar uno enviado vuelve a verse el ya registrado, si lo hay
+        if (!archivoDe(vista, tipo)) vista.archivos = vista.archivos.concat(f.archivos.filter(function (a) { return a.tipo === tipo; }));
+        faltanDocs();
+      }
+    });
+    faltanDocs();
+    var env = c.querySelector('#md-enviar'), cor = c.querySelector('#md-corregir');
+    if (env) env.onclick = function () { conBoton(env, llamar('api_enviarMiFicha', leer())).then(function (r) { BORRADOR = null; HOY.ficha = ''; tostada('Enviado a Coordinación.'); cargarMisDatos(c, r); scrollTo(0, 0); }, function () {}); };
+    if (cor) cor.onclick = function () { conBoton(cor, llamar('api_corregirMiFicha')).then(function (r) { HOY.ficha = 'falta'; cargarMisDatos(c, r); }, function () {}); };
+  }).catch(function (e) { c.innerHTML = '<div class="alerta alta">' + esc(e.message || e) + '</div>'; });
 }
 
 function reducirImagen(archivo, max) {
