@@ -14,7 +14,7 @@ Plataforma para coordinar la flota y los conductores de la Dirección de Desarro
 - **Flota:** ficha de vehículos con vencimientos, plan de mantención y órdenes de trabajo, y bitácoras.
 - **Personas:** tabla de conductores con RUT, contacto, licencia, edad, contacto de emergencia y documentos (carnet, licencia y hoja de vida), alertas de horas y horas extras diurnas y nocturnas.
 - **Documentos:** redacta como borrador en Google Docs la solicitud de salida, el permiso de circulación, el cometido, la bitácora y los memorándums mensuales a DAF. Aplica 15 reglas de automatización.
-- **App del conductor:** un botón principal que muestra el siguiente paso (iniciar jornada, salir, llegué). Registra la jornada, los viajes, el kilometraje y las fotos del vehículo desde el celular.
+- **App del conductor:** un botón principal que muestra el siguiente paso (iniciar jornada, salir, llegué). Registra la jornada, los viajes, el kilometraje y las fotos del vehículo desde el celular. En «Mis datos» completa su ficha y sube sus documentos, que Coordinación aprueba o devuelve.
 
 ## Estructura
 

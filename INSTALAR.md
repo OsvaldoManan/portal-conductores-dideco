@@ -34,7 +34,7 @@ Alternativa para quien use la terminal: con [clasp](https://github.com/google/cl
 3. Ejecute **Instalar o reparar** otra vez después de autorizar.
 
 El instalador:
-- Crea las pestañas Flota, Conductores, Usuarios, Calendarizacion, Solicitudes, Viajes, Jornadas, Mantenciones, Ordenes_trabajo, Fotos, Fichas, Archivos_conductor, Materiales, Documentos, Feriados, Ausencias, Reemplazos, Umbrales y Registro.
+- Crea las pestañas Flota, Conductores, Usuarios, Calendarizacion, Solicitudes, Viajes, Jornadas, Mantenciones, Ordenes_trabajo, Fotos, Fichas, Archivos_conductor, Envios_ficha, Archivos_enviados, Materiales, Documentos, Feriados, Ausencias, Reemplazos, Umbrales y Registro.
 - Carga los datos reales de la hoja maestra: 11 vehículos, 5 conductores y los 36 bloques de la calendarización semanal.
 - Crea en Drive las carpetas Plantillas, Documentos y Fotos, y las 7 plantillas de Google Docs con los logos.
 - Programa las tareas automáticas: alertas diarias a las 07:00, calendarización a cada conductor los lunes a las 08:00 y cierre de mes el primer día hábil.
@@ -89,7 +89,7 @@ Todos los documentos nacen como **Borrador**. Revíselos antes de imprimir y fir
 tests/correr.sh
 ```
 
-Ejecuta las 96 pruebas de reglas, horas extras, mantención y vencimientos con JavaScriptCore de macOS.
+Ejecuta las 100 pruebas de reglas, horas extras, mantención y vencimientos con JavaScriptCore de macOS.
 
 ```bash
 python3 tests/construir-vista-previa.py
