@@ -2,7 +2,9 @@
 
 Plataforma para coordinar la flota y los conductores de la Dirección de Desarrollo Comunitario (DIDECO). Funciona sobre Google Workspace: Google Sheets como base de datos, Apps Script y documentos de Google.
 
-**Demostración:** abra `index.html` publicado en GitHub Pages. Usa datos de ejemplo y corre entera en el navegador, sin conectarse a Google. Con el selector de arriba a la derecha puede ver el portal como Coordinación, Dirección, Conductor o Solicitante.
+**Entrar al portal:** https://osvaldomanan.github.io/portal-conductores-dideco/ (se ingresa con la cuenta de Google).
+
+**Demostración:** https://osvaldomanan.github.io/portal-conductores-dideco/demo.html. Usa datos de ejemplo y corre entera en el navegador, sin conectarse a Google. Con el selector de arriba a la derecha puede ver el portal como Coordinación, Dirección, Conductor o Solicitante.
 
 ## Qué hace
 
