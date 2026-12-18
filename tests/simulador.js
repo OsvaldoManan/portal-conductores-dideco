@@ -101,12 +101,12 @@ function instalarSimulado() {
   agregar('Usuarios', { correo: 'director.dideco@munirengo.cl', nombre: 'Director DIDECO', perfil: 'Dirección', unidad: 'DIDECO' });
   var hoy = soloFecha(new Date());
   function dia(n) { return new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate() + n); }
-  actualizar('Flota', 'patente', 'JJLD-77', { kmActual: 96410, kmUltimaMantencion: 90120, fechaUltimaMantencion: dia(-150), revisionVence: dia(120), soapVence: dia(100), permisoVence: dia(100) });
-  actualizar('Flota', 'patente', 'TSWF-79', { kmActual: 58146, kmUltimaMantencion: 50300, fechaUltimaMantencion: dia(-90), revisionVence: dia(18), soapVence: dia(100), permisoVence: dia(100) });
-  actualizar('Flota', 'patente', 'SBRH-87', { kmActual: 112870, kmUltimaMantencion: 103900, fechaUltimaMantencion: dia(-190), revisionVence: dia(200), soapVence: dia(100), permisoVence: dia(100) });
-  actualizar('Flota', 'patente', 'VHZT-24', { kmActual: 74320, kmUltimaMantencion: 70100, fechaUltimaMantencion: dia(-60), revisionVence: dia(-3), soapVence: dia(100), permisoVence: dia(100) });
-  actualizar('Flota', 'patente', 'SZFB-46', { kmActual: 139200, kmUltimaMantencion: 130000, fechaUltimaMantencion: dia(-100), revisionVence: dia(80), soapVence: dia(80), permisoVence: dia(80) });
-  actualizar('Flota', 'patente', 'TFLH-11', { kmActual: 41050, kmUltimaMantencion: 40000, fechaUltimaMantencion: dia(-20), revisionVence: dia(200), soapVence: dia(100), permisoVence: dia(100) });
+  actualizar('Flota', 'patente', 'EJMP-01', { kmActual: 96410, kmUltimaMantencion: 90120, fechaUltimaMantencion: dia(-150), revisionVence: dia(120), soapVence: dia(100), permisoVence: dia(100) });
+  actualizar('Flota', 'patente', 'EJMP-02', { kmActual: 58146, kmUltimaMantencion: 50300, fechaUltimaMantencion: dia(-90), revisionVence: dia(18), soapVence: dia(100), permisoVence: dia(100) });
+  actualizar('Flota', 'patente', 'EJMP-03', { kmActual: 112870, kmUltimaMantencion: 103900, fechaUltimaMantencion: dia(-190), revisionVence: dia(200), soapVence: dia(100), permisoVence: dia(100) });
+  actualizar('Flota', 'patente', 'EJMP-04', { kmActual: 74320, kmUltimaMantencion: 70100, fechaUltimaMantencion: dia(-60), revisionVence: dia(-3), soapVence: dia(100), permisoVence: dia(100) });
+  actualizar('Flota', 'patente', 'EJMP-05', { kmActual: 139200, kmUltimaMantencion: 130000, fechaUltimaMantencion: dia(-100), revisionVence: dia(80), soapVence: dia(80), permisoVence: dia(80) });
+  actualizar('Flota', 'patente', 'EJMP-06', { kmActual: 41050, kmUltimaMantencion: 40000, fechaUltimaMantencion: dia(-20), revisionVence: dia(200), soapVence: dia(100), permisoVence: dia(100) });
   [
     ['Turismo', 'Encargado de Turismo', 'turismo@munirengo.cl', 'Apoyo Caravana Navideña Rosario Activo', 'Sector Rosario', 'No', 1, '18:30', '23:00', 3, 2],
     ['Adulto Mayor', 'Encargada Programa Adulto Mayor', 'adultomayor@munirengo.cl', 'Traslado CAM personas mayores', 'Duao, Región del Maule', 'Sí', 8, '07:00', '21:30', 17, 2],
@@ -115,7 +115,7 @@ function instalarSimulado() {
   ].forEach(function (s) {
     agregar('Solicitudes', { recibida: dia(-1), unidad: s[0], solicitante: s[1], correoSolicitante: s[2], motivo: s[3], destino: s[4], fueraComuna: s[5], fecha: dia(s[6]), salida: s[7], regreso: s[8], pasajeros: s[9], acompanantes: s[10], estado: 'Pendiente' });
   });
-  agregar('Solicitudes', { recibida: dia(-5), unidad: 'Vínculos', solicitante: 'Monitora Programa Vínculos', correoSolicitante: 'vinculos@munirengo.cl', motivo: 'Visitas domiciliarias', destino: 'Sector Rosario', fueraComuna: 'No', fecha: hoy, salida: '08:30', regreso: '13:00', pasajeros: 2, acompanantes: 1, estado: 'Aprobada', patente: 'TSWF-79', conductor: 'Pedro Muñoz Silva', reglas: '1' });
+  agregar('Solicitudes', { recibida: dia(-5), unidad: 'Vínculos', solicitante: 'Monitora Programa Vínculos', correoSolicitante: 'vinculos@munirengo.cl', motivo: 'Visitas domiciliarias', destino: 'Sector Rosario', fueraComuna: 'No', fecha: hoy, salida: '08:30', regreso: '13:00', pasajeros: 2, acompanantes: 1, estado: 'Aprobada', patente: 'EJMP-02', conductor: 'Pedro Muñoz Silva', reglas: '1' });
   for (var i = 1; i <= 8; i++) {
     var f = dia(-i);
     if (f.getDay() === 0 || f.getDay() === 6) continue;
@@ -124,13 +124,13 @@ function instalarSimulado() {
       var j = { fecha: f, conductor: c, entrada: '08:30', inicioColacion: '13:00', finColacion: '14:00', salida: sal };
       _calcularJornada(j);
       agregar('Jornadas', j);
-      var pat = ['JJLD-77', 'TSWF-79', 'SBRH-87', 'TFLH-11'][k];
+      var pat = ['EJMP-01', 'EJMP-02', 'EJMP-03', 'EJMP-06'][k];
       agregar('Viajes', { fecha: f, conductor: c, patente: pat, unidad: ['Social', 'Programa Familia', 'RSH', 'Vínculos'][k], destino: ['Lo de Lobo', 'Rosario', 'Esmeralda', 'Popeta'][(i + k) % 4], motivo: 'Visitas domiciliarias',
         horaSalida: '08:40', kmSalida: 1000 * k + i * 30, horaLlegada: '12:50', kmLlegada: 1000 * k + i * 30 + 12 + k * 4, km: 12 + k * 4, novedad: '', novedadMecanica: 'No', estado: 'Cerrado' });
     });
   }
-  agregar('Ordenes_trabajo', { patente: 'TFLH-11', origen: 'Informe diario', descripcion: 'Ruido al frenar en bajada, reportado por el conductor', estado: 'Por cotizar', apertura: dia(-2) });
-  agregar('Ordenes_trabajo', { patente: 'SZFB-46', origen: 'Plan de mantención', descripcion: 'Mantención de 140.000 km, aceite, filtros y frenos', estado: 'Orden de compra emitida', apertura: dia(-7) });
+  agregar('Ordenes_trabajo', { patente: 'EJMP-06', origen: 'Informe diario', descripcion: 'Ruido al frenar en bajada, reportado por el conductor', estado: 'Por cotizar', apertura: dia(-2) });
+  agregar('Ordenes_trabajo', { patente: 'EJMP-05', origen: 'Plan de mantención', descripcion: 'Mantención de 140.000 km, aceite, filtros y frenos', estado: 'Orden de compra emitida', apertura: dia(-7) });
   _cache = {};
 }
 
