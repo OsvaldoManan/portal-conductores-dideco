@@ -20,6 +20,9 @@ function diaria() {
     var f = fechaDe(s.fecha);
     if (s.estado === 'Pendiente' && f && f <= manana) lineas.push('Solicitud <b>' + esc(s.id) + '</b> (' + esc(s.unidad) + ') del ' + Utilities.formatDate(f, ZONA, 'dd-MM') + ' sigue pendiente');
   });
+  _afectadas(u, feriados()).forEach(function (a) {
+    if (diasEntre(hoy, a.fecha) <= 2) lineas.push('<b>' + esc(a.unidad) + '</b>, ' + Utilities.formatDate(a.fecha, ZONA, 'dd-MM') + ' a las ' + aHora(a.ini) + ': ' + esc(a.motivo) + ', falta reemplazo');
+  });
   if (lineas.length) avisar(correosCoordinacion(), 'Alertas del día · ' + Utilities.formatDate(hoy, ZONA, 'dd-MM-yyyy'), '<p>' + lineas.join('<br>') + '</p>');
   return lineas.length;
 }
@@ -29,7 +32,7 @@ function semanal() {
   var hoy = soloFecha(new Date());
   var lunes = new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate() - ((hoy.getDay() + 6) % 7));
   var nombres = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
-  var fer = feriados(), cal = leer('Calendarizacion'), sols = leer('Solicitudes');
+  var fer = feriados(), u = umbrales(), ausencias = _ausencias(), sols = leer('Solicitudes');
   var enviados = 0;
   leer('Conductores').forEach(function (c) {
     if (c.activo === 'No' || !c.correo) return;
@@ -37,7 +40,10 @@ function semanal() {
     for (var i = 0; i < 7; i++) {
       var f = new Date(lunes.getFullYear(), lunes.getMonth(), lunes.getDate() + i);
       var iso = isoFecha(f), items = [];
-      if (fer.indexOf(iso) < 0) cal.forEach(function (b) { if (b.dia === nombres[i] && b.conductor === c.nombre) items.push(b.bloque + ': ' + b.unidad); });
+      if (ausenciaEn(ausencias, c.nombre, f, { ini: 0, fin: 1440 }, u)) items.push('Ausencia registrada');
+      _bloquesDia(f, u, fer).forEach(function (b) {
+        if (b.conductor === c.nombre && !(b.problema && b.problema.tipo === 'conductor')) items.push(b.bloque + ': ' + b.unidad + (b.titular !== c.nombre ? ' (reemplaza a ' + b.titular + ', en ' + b.patente + ')' : ''));
+      });
       sols.forEach(function (s) {
         if (s.conductor === c.nombre && s.estado === 'Aprobada' && isoFecha(fechaDe(s.fecha)) === iso) items.push(horaTexto(s.salida) + '–' + horaTexto(s.regreso) + ': ' + s.unidad + ', ' + s.destino + ' (' + s.patente + ')');
       });

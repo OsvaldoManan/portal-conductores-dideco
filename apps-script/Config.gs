@@ -35,17 +35,21 @@ var ESQUEMA = {
   Materiales: ['id', 'fecha', 'conductor', 'implemento', 'cantidad', 'estado', 'observacion'],
   Documentos: ['id', 'creado', 'tipo', 'titulo', 'referencia', 'reglas', 'estado', 'url', 'docId', 'revisadoPor'],
   Feriados: ['fecha', 'nombre'],
+  Ausencias: ['id', 'conductor', 'desde', 'hasta', 'jornada', 'tipo', 'registradaPor'],
+  Reemplazos: ['id', 'fecha', 'bloque', 'unidad', 'titular', 'conductor', 'patente', 'creadoPor'],
   Umbrales: ['clave', 'valor', 'descripcion'],
   Registro: ['fecha', 'usuario', 'accion', 'detalle']
 };
 
 /** Prefijo de identificador por pestaña. */
 var PREFIJOS = { Solicitudes: 'S-', Viajes: 'V-', Jornadas: 'J-', Mantenciones: 'M-', Ordenes_trabajo: 'OT-',
-  Fotos: 'F-', Materiales: 'MT-', Documentos: 'D-' };
+  Fotos: 'F-', Materiales: 'MT-', Documentos: 'D-', Ausencias: 'A-', Reemplazos: 'R-' };
+
+var TIPOS_AUSENCIA = ['Vacaciones', 'Permiso administrativo', 'Licencia médica', 'Capacitación', 'Otra'];
 
 /** Columnas que se guardan como fecha (el resto de horas se guarda como texto HH:mm). */
 var COLUMNAS_FECHA = ['fechaUltimaMantencion', 'revisionVence', 'soapVence', 'permisoVence', 'licenciaVence',
-  'recibida', 'fecha', 'apertura', 'cierre', 'creado', 'resueltaEl'];
+  'recibida', 'fecha', 'apertura', 'cierre', 'creado', 'resueltaEl', 'desde', 'hasta'];
 
 var DESCRIPCION_UMBRALES = {
   topeAlerta: 'Alerta al porcentaje del tope de horas extras (0,8 = 80 %)',

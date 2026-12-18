@@ -233,9 +233,38 @@ function choquesDelDia(items) {
 }
 
 /**
+ * Ausencia de un conductor que se cruza con un tramo del día, o null.
+ * ausencias: [{conductor, desde, hasta (Date), jornada: 'Todo el día'|'Mañana'|'Tarde', tipo}]; tramo: {ini, fin} en minutos
+ */
+function ausenciaEn(ausencias, conductor, fecha, tramo, umbrales) {
+  var u = conUmbrales(umbrales), dia = isoFecha(fecha);
+  return ausencias.filter(function (a) {
+    if (a.conductor !== conductor || !a.desde || !a.hasta || dia < isoFecha(a.desde) || dia > isoFecha(a.hasta)) return false;
+    var t = { ini: 0, fin: 1440 };
+    if (a.jornada === 'Mañana') t.fin = aMinutos(u.bloqueTardeDesde);
+    if (a.jornada === 'Tarde') t.ini = aMinutos(u.bloqueMananaHasta);
+    return seCruzan(t, tramo);
+  })[0] || null;
+}
+
+/** Devuelve un mensaje de error o null si la ausencia es válida. existentes: las ya registradas. */
+function validarAusencia(a, existentes) {
+  if (!a.conductor) return 'Elija el conductor.';
+  if (!(a.desde instanceof Date) || !(a.hasta instanceof Date)) return 'Indique desde y hasta qué día.';
+  if (a.hasta < a.desde) return 'La fecha de término no puede ser anterior a la de inicio.';
+  if (diasEntre(a.desde, a.hasta) > 366) return 'La ausencia supera un año. Si dejó el cargo, marque al conductor como inactivo.';
+  var choca = existentes.filter(function (e) {
+    return e.conductor === a.conductor && e.desde && e.hasta && a.desde <= e.hasta && e.desde <= a.hasta &&
+      (e.jornada === a.jornada || e.jornada === 'Todo el día' || a.jornada === 'Todo el día');
+  })[0];
+  return choca ? a.conductor + ' ya tiene una ausencia registrada en esas fechas (' + choca.id + ').' : null;
+}
+
+/**
  * Mejores combinaciones de vehículo y conductor para una solicitud.
  * vehiculos: [{patente, tipo, capacidad, operativo, bloqueado, mantencion}]
- * conductores: [{nombre, patenteHabitual, licenciaVencida, horas: {usadas, comprometidas, tope}, ultimoTermino}]
+ * sol.conductorActual y sol.patenteActual (opcionales): asignación vigente, que se prefiere conservar al buscar un reemplazo
+ * conductores: [{nombre, patenteHabitual, licenciaVencida, ausente, horas: {usadas, comprometidas, tope}, ultimoTermino}]
  * ocupacion: items del mismo día, como en choquesDelDia
  */
 function sugerirAsignacion(sol, vehiculos, conductores, ocupacion, umbrales) {
@@ -257,7 +286,8 @@ function sugerirAsignacion(sol, vehiculos, conductores, ocupacion, umbrales) {
   });
   var cs = conductores.filter(function (c) {
     var s = salidaDe('conductor', c.nombre), motivo = '';
-    if (c.licenciaVencida) motivo = 'licencia vencida a la fecha de la salida';
+    if (c.ausente) motivo = 'ausente en esa fecha';
+    else if (c.licenciaVencida) motivo = 'licencia vencida a la fecha de la salida';
     else if (s) motivo = 'ocupado en ' + s.texto;
     if (motivo) descartes.push({ quien: c.nombre, motivo: motivo });
     return !motivo;
@@ -267,14 +297,17 @@ function sugerirAsignacion(sol, vehiculos, conductores, ocupacion, umbrales) {
   vs.forEach(function (v) {
     cs.forEach(function (c) {
       var p = 100, motivos = [], reparos = [];
+      var objecion = false;
+      if (sol.conductorActual === c.nombre) { p += 40; motivos.push('Ya estaba a cargo'); }
+      if (sol.patenteActual === v.patente) { p += 15; motivos.push('Mantiene el vehículo'); }
       if (c.patenteHabitual === v.patente) { p += 15; motivos.push('Es su vehículo habitual'); }
       if (v.capacidad === null) { p -= 10; reparos.push('Capacidad del vehículo sin registrar'); }
-      else { p -= Math.min(20, v.capacidad - asientos(sol)); motivos.push(v.capacidad + ' plazas para ' + asientos(sol) + (asientos(sol) === 1 ? ' persona' : ' personas')); }
+      else { p -= Math.min(20, v.capacidad - asientos(sol)); if (asientos(sol)) motivos.push(v.capacidad + ' plazas para ' + asientos(sol) + (asientos(sol) === 1 ? ' persona' : ' personas')); }
       if (String(v.mantencion || '').indexOf('Vencida') === 0) { p -= 25; reparos.push('Mantención ' + v.mantencion.toLowerCase()); }
 
       var ajenos = cruces.filter(function (o) { return o.tipo === 'bloque' && o.unidad !== sol.unidad && (o.conductor === c.nombre || o.patente === v.patente); });
       var propio = cruces.some(function (o) { return o.tipo === 'bloque' && o.unidad === sol.unidad && o.conductor === c.nombre; });
-      ajenos.forEach(function (o) { p -= 30; reparos.push('Habría que mover ' + o.texto + (o.conductor === c.nombre ? '' : ', que usa este vehículo')); });
+      ajenos.forEach(function (o) { p -= 30; objecion = true; reparos.push('Habría que mover ' + o.texto + (o.conductor === c.nombre ? '' : ', que usa este vehículo')); });
       if (propio) { p += 20; motivos.push('Ya atiende a ' + sol.unidad + ' en ese bloque'); }
       else if (!ajenos.length) motivos.push('Libre en ese horario');
 
@@ -283,16 +316,16 @@ function sugerirAsignacion(sol, vehiculos, conductores, ocupacion, umbrales) {
       else {
         var av = ((+c.horas.usadas || 0) + (+c.horas.comprometidas || 0)) / +c.horas.tope;
         p -= Math.min(20, av * 20);
-        if (eh === 'Supera el tope') { p -= 60; reparos.push('Supera su tope de horas extras'); }
+        if (eh === 'Supera el tope') { p -= 60; objecion = true; reparos.push('Supera su tope de horas extras'); }
         else if (eh === 'Sobre el umbral') { p -= 25; reparos.push('Horas extras al ' + Math.round(av * 100) + ' % del tope'); }
         else motivos.push('Horas extras al ' + Math.round(av * 100) + ' % del tope');
       }
       if (c.ultimoTermino) {
         var d = Math.max(0, Math.round((inicio - c.ultimoTermino) / 360000) / 10);
         // Un término el mismo día es parte de la misma jornada, no un descanso entre jornadas
-        if (isoFecha(c.ultimoTermino) !== isoFecha(sol.fecha) && d < u.descansoH) { p -= 50; reparos.push('Solo ' + String(d).replace('.', ',') + ' h de descanso previo'); }
+        if (isoFecha(c.ultimoTermino) !== isoFecha(sol.fecha) && d < u.descansoH) { p -= 50; objecion = true; reparos.push('Solo ' + String(d).replace('.', ',') + ' h de descanso previo'); }
       }
-      pares.push({ patente: v.patente, tipo: v.tipo, conductor: c.nombre, puntaje: Math.round(p), motivos: motivos, reparos: reparos });
+      pares.push({ patente: v.patente, tipo: v.tipo, conductor: c.nombre, puntaje: Math.round(p), objecion: objecion, motivos: motivos, reparos: reparos });
     });
   });
   pares.sort(function (a, b) {

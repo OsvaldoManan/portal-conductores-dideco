@@ -63,11 +63,13 @@ function htmlPaso(d) {
   }
   if (p.accion === 'bloque') {
     b = d.bloques[p.i];
-    return caja('Programa de la ' + esc(String(b.bloque).toLowerCase()), esc(b.unidad), d.vehiculo ? esc(d.vehiculo.patente) : '', 'Salir', 'iniciarBloque(' + p.i + ')');
+    return caja('Programa de la ' + esc(String(b.bloque).toLowerCase()), esc(b.unidad), esc(b.patente) + reemplazaA(b), 'Salir', 'iniciarBloque(' + p.i + ')');
   }
   if (p.accion === 'terminar') return caja('Sin salidas pendientes', 'Cierre su jornada', '', 'Terminar jornada', 'terminarJornada()');
   return caja('Sin salidas pendientes', 'Está disponible', 'Si sale por otro encargo, regístrelo aquí.', 'Registrar un viaje', 'iniciarBloque(-1)');
 }
+
+function reemplazaA(b) { return b.titular !== b.conductor ? ' · reemplaza a ' + esc(b.titular) : ''; }
 
 /** Lo que no es el siguiente paso, pero puede necesitarse. */
 function htmlOtras(d) {
@@ -112,7 +114,7 @@ function htmlHoy() {
       (!puedeSalir ? '' : '<button class="btn sec" onclick="iniciarSalida(\'' + esc(s.id) + '\',\'' + esc(s.patente) + '\')">Salir ahora</button>') + '</div>' };
   }).concat(d.bloques.map(function (b, i) {
     if (d.paso.accion === 'bloque' && d.paso.i === i) return null;
-    return { orden: b.bloque === 'Mañana' ? '08:30' : '14:00', html: '<div class="tarjeta" style="gap:8px;padding:16px;margin-bottom:10px"><div class="tit"><b>' + esc(b.unidad) + '</b><span class="etq">' + esc(b.bloque) + '</span></div>' +
+    return { orden: b.bloque === 'Mañana' ? '08:30' : '14:00', html: '<div class="tarjeta" style="gap:8px;padding:16px;margin-bottom:10px"><div class="tit"><b>' + esc(b.unidad) + '</b><span class="etq">' + esc(b.bloque) + '</span></div><p class="suave peq" style="margin:0">' + esc(b.patente) + reemplazaA(b) + '</p>' +
       (!puedeSalir ? '' : '<button class="btn sec" onclick="iniciarBloque(' + i + ')">Salir ahora</button>') + '</div>' };
   }).filter(Boolean)).sort(function (a, b) { return a.orden < b.orden ? -1 : 1; });
   if (resto.length) h += '<h2 style="margin:16px 4px 10px">También hoy</h2>' + resto.map(function (x) { return x.html; }).join('');
@@ -141,7 +143,7 @@ function iniciarSalida(id, patente) {
 
 function iniciarBloque(i) {
   var b = i >= 0 ? HOY.bloques[i] : null;
-  var habitual = HOY.vehiculo ? HOY.vehiculo.patente : '';
+  var habitual = (b && b.patente) || (HOY.vehiculo ? HOY.vehiculo.patente : '');
   var ops = HOY.flota.map(function (p) { return '<option' + (p === habitual ? ' selected' : '') + '>' + esc(p) + '</option>'; }).join('');
   modal('<h2>' + (b ? 'Viaje de ' + esc(b.unidad) : 'Registrar viaje') + '</h2>' +
     (b ? '' : '<label class="campo">Unidad o programa<select class="in" id="v-uni">' + SESION.unidades.map(function (u) { return '<option>' + esc(u) + '</option>'; }).join('') + '</select></label>') +

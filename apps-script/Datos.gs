@@ -6,21 +6,26 @@ function libro() { return SpreadsheetApp.getActive(); }
 
 function hoja(tabla) {
   var h = libro().getSheetByName(tabla);
-  if (!h) throw new Error('Falta la pestaña ' + tabla + '. Ejecute Portal DIDECO › Instalar.');
-  return h;
+  if (h) return h;
+  // En un portal ya instalado, las pestañas que agrega una versión nueva se crean solas
+  if (ESQUEMA[tabla] && libro().getSheetByName('Flota')) {
+    return conBloqueo(function () {
+      if (!libro().getSheetByName(tabla)) _crearPestana(libro(), tabla);
+      return libro().getSheetByName(tabla);
+    });
+  }
+  throw new Error('Falta la pestaña ' + tabla + '. Ejecute Portal DIDECO › Instalar.');
 }
 
 function encabezados(h) {
   return h.getRange(1, 1, 1, h.getLastColumn()).getValues()[0].map(String);
 }
 
+/** Lee la pestaña completa en una sola consulta a la planilla: cada consulta cuesta décimas de segundo. */
 function leer(tabla) {
   if (_cache[tabla]) return _cache[tabla];
-  var h = hoja(tabla);
-  var n = h.getLastRow();
-  if (n < 2) return (_cache[tabla] = []);
-  var cab = encabezados(h);
-  var filas = h.getRange(2, 1, n - 1, cab.length).getValues();
+  var filas = hoja(tabla).getDataRange().getValues();
+  var cab = (filas.shift() || []).map(String);
   var lista = [];
   filas.forEach(function (f, i) {
     if (f.join('') === '') return;
@@ -84,6 +89,18 @@ function actualizar(tabla, campoClave, valorClave, cambios) {
   });
 }
 
+/** Borra la fila con ese id. */
+function eliminar(tabla, id) {
+  return conBloqueo(function () {
+    delete _cache[tabla];
+    var o = buscar(tabla, 'id', id);
+    if (!o) throw new Error('No existe ' + id + '.');
+    hoja(tabla).deleteRow(o._fila);
+    delete _cache[tabla];
+    return o;
+  });
+}
+
 var _bloqueos = 0;
 function conBloqueo(fn) {
   if (_bloqueos > 0) return fn();
@@ -141,8 +158,9 @@ function exigir(perfiles) {
 /** Convierte fechas a texto para enviarlas al navegador (google.script.run no admite Date). */
 function paraCliente(x) {
   if (x instanceof Date) {
-    var hm = Utilities.formatDate(x, ZONA, 'HH:mm');
-    return Utilities.formatDate(x, ZONA, hm === '00:00' ? 'yyyy-MM-dd' : "yyyy-MM-dd'T'HH:mm");
+    // Sin Utilities.formatDate: el proyecto corre en la zona de ZONA y estas conversiones son cientos
+    var min = x.getHours() * 60 + x.getMinutes();
+    return isoFecha(x) + (min ? 'T' + aHora(min) : '');
   }
   if (Array.isArray(x)) return x.map(paraCliente);
   if (x && typeof x === 'object') {
