@@ -132,6 +132,10 @@ var sl = sugerirAsignacion(pedido('09:00', '11:00', 2), [veh('V1', 4, { aceptada
 igual('sugiere solo con licencia adecuada', pares(sl), ['Eva/V1']);
 igual('explica el descarte por licencia', sl.descartes.map(function (x) { return x.quien; }), ['V1 con Ana']);
 
+igual('marca la licencia comprobada', sugerirAsignacion(pedido('09:00', '11:00', 2), [V[0]], [C[0]], [], U).opciones[0].licenciaOk, true);
+igual('marca la licencia sin registrar', sugerirAsignacion(pedido('09:00', '11:00', 2), [V[0]], [cond('Ana', 'V1', { clases: '' })], [], U).opciones[0].licenciaOk, false);
+igual('marca el vehículo sin registrar', sugerirAsignacion(pedido('09:00', '11:00', 2), [veh('V1', 4, { aceptadas: '' })], [C[0]], [], U).opciones[0].licenciaOk, false);
+
 // Ausencias
 var AU = [{ id: 'A-001', conductor: 'Ana', desde: d(2026,12,17), hasta: d(2026,12,18), jornada: 'Todo el día' }, { id: 'A-002', conductor: 'Luis', desde: d(2026,12,17), hasta: d(2026,12,17), jornada: 'Mañana' }];
 function aus(n, f, a, b) { var x = ausenciaEn(AU, n, f, { ini: aMinutos(a), fin: aMinutos(b) }); return x && x.id; }
