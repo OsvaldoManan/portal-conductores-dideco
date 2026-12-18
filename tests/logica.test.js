@@ -156,6 +156,11 @@ igual('cumpleaños hoy', diasParaCumple(d(1980,12,20), d(2026,12,20)), 0);
 igual('cumpleaños cruza el año', diasParaCumple(d(1980,1,2), d(2026,12,30)), 3);
 igual('nacido el 29 de febrero', diasParaCumple(d(1984,2,29), d(2027,2,27)), 2);
 
+igual('nombre con tildes', limpiarNombre('  María José   Núñez '), 'María José Núñez');
+igual('nombre que parece fórmula', limpiarNombre('=HYPERLINK("x")'), null);
+igual('clases ordenadas y sin repetir', limpiarClases('b, A2,B'), 'A2, B');
+igual('clase inexistente', limpiarClases('B, Z9'), null);
+
 // Utilidades
 igual('aMinutos', aMinutos('08:30'), 510);
 igual('aHora', aHora(1261), '21:01');

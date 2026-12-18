@@ -119,6 +119,13 @@ function instalarSimulado() {
       agregar('Archivos_conductor', { conductor: n, tipo: t, fecha: new Date(h0.getFullYear(), h0.getMonth(), h0.getDate() - 12), formato: 'image/png', archivoId: a.getId(), subidoPor: SIM.usuario });
     });
   });
+  // El quinto conductor ya envió su ficha desde el celular y espera la revisión
+  agregar('Envios_ficha', { conductor: 'Mario Araya Castro', version: 'v1', enviado: h0, estado: 'Por revisar', rut: '55555555-5', telefono: '900000005', nacimiento: new Date(1985, 9, 3), emergenciaNombre: 'Contacto de ejemplo', emergenciaParentesco: 'Hermana',
+    emergenciaTelefono: '900000015', claseLicencia: 'A3, B', licenciaVence: new Date(h0.getFullYear() + 2, 7, 20), hojaVidaFecha: new Date(h0.getFullYear(), h0.getMonth(), h0.getDate() - 5) });
+  TIPOS_ARCHIVO.forEach(function (t) {
+    var a = _archivoSim(t); _BLOBS[a.getId()] = Utilities.newBlob(typeof _credencialSim === 'function' ? _credencialSim(t) : pix);
+    agregar('Archivos_enviados', { conductor: 'Mario Araya Castro', tipo: t, fecha: h0, formato: 'image/png', archivoId: a.getId(), subidoPor: 'mario.araya@munirengo.cl' });
+  });
   agregar('Usuarios', { correo: 'director.dideco@munirengo.cl', nombre: 'Director DIDECO', perfil: 'Dirección', unidad: 'DIDECO' });
   var hoy = soloFecha(new Date());
   function dia(n) { return new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate() + n); }
