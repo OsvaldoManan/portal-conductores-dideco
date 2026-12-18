@@ -20,8 +20,8 @@ function faltantes(f) {
     .concat(docCompleto(f, 'Carnet') ? [] : ['carnet'], docCompleto(f, 'Licencia') ? [] : ['foto de licencia'], archivoDe(f, 'Hoja de vida') ? [] : ['hoja de vida']);
 }
 
-function htmlClases(tiene) {
-  return '<fieldset class="clases"><legend>Tipo de licencia</legend>' + CLASES.map(function (c) { return '<label><input type="checkbox" data-clase="' + c + '"' + (tiene.indexOf(c) >= 0 ? ' checked' : '') + '>' + c + '</label>'; }).join('') + '</fieldset>';
+function htmlClases(tiene, titulo) {
+  return '<fieldset class="clases"><legend>' + (titulo || 'Tipo de licencia') + '</legend>' + CLASES.map(function (c) { return '<label><input type="checkbox" data-clase="' + c + '"' + (tiene.indexOf(c) >= 0 ? ' checked' : '') + '>' + c + '</label>'; }).join('') + '</fieldset>';
 }
 function clasesDe(el) { return Array.prototype.map.call(el.querySelectorAll('[data-clase]:checked'), function (x) { return x.dataset.clase; }).join(', '); }
 
@@ -68,7 +68,7 @@ function htmlTablaFichas() {
     return '<tr><th scope="row"><button class="nombre" onclick="verFicha(' + i + ')">' + esc(f.nombre) + '</button>' + (f.activo === 'No' ? ' <span class="etq">Inactivo</span>' : '') + (f.envio ? '<div><span class="etq info">Por revisar</span></div>' : f.devuelta ? '<div><span class="etq aviso">Por corregir</span></div>' : '') + '</th>' +
       '<td class="num">' + (esc(rutBonito(f.rut)) || nada) + '</td><td class="num">' + (telEnlace(f.telefono) || nada) + '</td>' +
       '<td>' + (f.correo ? '<a href="mailto:' + esc(f.correo) + '">' + esc(f.correo).replace('@', '<wbr>@') + '</a>' : nada) + '</td><td class="num">' + (f.patenteHabitual ? '<b>' + esc(f.patenteHabitual) + '</b>' : '<span class="suave">Sin asignar</span>') + '</td>' +
-      '<td>' + (f.claseLicencia ? '<b>' + esc(f.claseLicencia) + '</b>' : nada) + (dias === null ? '' : dias < 0 ? '<div><span class="etq mal">Vencida</span></div>' : '<div class="suave peq">vence ' + fecha(f.licenciaVence) + '</div>') + '</td>' +
+      '<td>' + (f.claseLicencia ? '<b>' + esc(f.claseLicencia) + '</b>' : nada) + (dias === null ? '' : dias < 0 ? '<div><span class="etq mal">Vencida</span></div>' : '<div class="suave peq">vence ' + fecha(f.licenciaVence) + '</div>') + (f.licenciaNoSirve && !(dias < 0) ? '<div><span class="etq mal no-sirve">No sirve para ' + esc(f.patenteHabitual) + '</span></div>' : '') + '</td>' +
       '<td>' + (f.nacimiento ? '<b>' + f.edad + ' años</b><div class="suave peq">' + cumple(f.nacimiento) + '</div>' + (f.cumpleEn === 0 ? '<span class="etq info">Hoy está de cumpleaños</span>' : f.cumpleEn <= 7 ? '<span class="etq info">Cumple en ' + f.cumpleEn + (f.cumpleEn === 1 ? ' día' : ' días') + '</span>' : '') : nada) + '</td>' +
       '<td class="num emer">' + (telEnlace(f.emergenciaTelefono) || nada) + (f.emergenciaNombre ? '<div class="suave peq">' + esc(f.emergenciaNombre) + (f.emergenciaParentesco ? ', ' + esc(f.emergenciaParentesco.toLowerCase()) : '') + '</div>' : '') + '</td>' +
       '<td><div class="docs">' + doc('Carnet') + doc('Licencia') + '</div></td>' +

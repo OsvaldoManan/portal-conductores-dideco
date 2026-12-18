@@ -15,6 +15,8 @@ function _problema(conductor, patente, fecha, tramo, u) {
   var v = patente ? buscar('Flota', 'patente', patente) : null;
   if (v && v.estado !== 'Operativa') return { tipo: 'vehiculo', texto: patente + ' está fuera de servicio' };
   if (v && _vencimientosVehiculo(v, u, fecha).bloquea) return { tipo: 'vehiculo', texto: patente + ' tendrá documentos vencidos' };
+  var lic = _licencia(buscar('Conductores', 'nombre', conductor), v, fecha);
+  if (lic && lic.bloquea) return { tipo: 'licencia', texto: lic.texto };
   return null;
 }
 
@@ -111,6 +113,8 @@ function _reemplazar(a, patente, conductor, u, correo) {
   _opciones(a, u, feriados()).descartes.forEach(function (d) {
     if (d.quien === patente || d.quien === conductor) throw new Error(d.quien + ' no está disponible: ' + d.motivo + '.');
   });
+  var lic = _licencia(c, v, a.fecha);
+  if (lic && lic.bloquea) throw new Error(lic.texto + '.');
   var cuando = fechaLarga(a.fecha) + ', de ' + aHora(a.ini) + ' a ' + aHora(a.fin);
   if (a.tipo === 'bloque') {
     if (a.idReemplazo) actualizar('Reemplazos', 'id', a.idReemplazo, { conductor: conductor, patente: patente, creadoPor: correo });

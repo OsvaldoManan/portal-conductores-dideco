@@ -262,9 +262,9 @@ function validarAusencia(a, existentes) {
 
 /**
  * Mejores combinaciones de vehículo y conductor para una solicitud.
- * vehiculos: [{patente, tipo, capacidad, operativo, bloqueado, mantencion}]
+ * vehiculos: [{patente, tipo, capacidad, operativo, bloqueado, mantencion, aceptadas}]
  * sol.conductorActual y sol.patenteActual (opcionales): asignación vigente, que se prefiere conservar al buscar un reemplazo
- * conductores: [{nombre, patenteHabitual, licenciaVencida, ausente, horas: {usadas, comprometidas, tope}, ultimoTermino}]
+ * conductores: [{nombre, patenteHabitual, clases, vence, ausente, horas: {usadas, comprometidas, tope}, ultimoTermino}]
  * ocupacion: items del mismo día, como en choquesDelDia
  */
 function sugerirAsignacion(sol, vehiculos, conductores, ocupacion, umbrales) {
@@ -287,7 +287,7 @@ function sugerirAsignacion(sol, vehiculos, conductores, ocupacion, umbrales) {
   var cs = conductores.filter(function (c) {
     var s = salidaDe('conductor', c.nombre), motivo = '';
     if (c.ausente) motivo = 'ausente en esa fecha';
-    else if (c.licenciaVencida) motivo = 'licencia vencida a la fecha de la salida';
+    else if (revisarLicencia(c, null, sol.fecha)) motivo = 'licencia vencida a la fecha de la salida';
     else if (s) motivo = 'ocupado en ' + s.texto;
     if (motivo) descartes.push({ quien: c.nombre, motivo: motivo });
     return !motivo;
@@ -295,9 +295,13 @@ function sugerirAsignacion(sol, vehiculos, conductores, ocupacion, umbrales) {
 
   var pares = [];
   vs.forEach(function (v) {
+    var sinLicencia = [];
     cs.forEach(function (c) {
       var p = 100, motivos = [], reparos = [];
-      var objecion = false;
+      var objecion = false, lic = revisarLicencia(c, v, sol.fecha);
+      if (lic && lic.bloquea) { sinLicencia.push(c.nombre); return; }
+      if (lic) { p -= 10; reparos.push(lic.texto); }
+      else motivos.push('Licencia adecuada y vigente');
       if (sol.conductorActual === c.nombre) { p += 40; motivos.push('Ya estaba a cargo'); }
       if (sol.patenteActual === v.patente) { p += 15; motivos.push('Mantiene el vehículo'); }
       if (c.patenteHabitual === v.patente) { p += 15; motivos.push('Es su vehículo habitual'); }
@@ -327,6 +331,7 @@ function sugerirAsignacion(sol, vehiculos, conductores, ocupacion, umbrales) {
       }
       pares.push({ patente: v.patente, tipo: v.tipo, conductor: c.nombre, puntaje: Math.round(p), objecion: objecion, motivos: motivos, reparos: reparos });
     });
+    if (sinLicencia.length) descartes.push({ quien: v.patente + ' con ' + sinLicencia.join(', '), motivo: 'la licencia no sirve para este vehículo, que exige ' + limpiarClases(v.aceptadas).split(', ').join(' o ') });
   });
   pares.sort(function (a, b) {
     return b.puntaje - a.puntaje || (a.conductor < b.conductor ? -1 : a.conductor > b.conductor ? 1 : a.patente < b.patente ? -1 : 1);
@@ -395,6 +400,26 @@ function limpiarClases(t) {
   var l = String(t || '').toUpperCase().split(/[,\s]+/).filter(Boolean);
   if (l.some(function (c) { return CLASES_LICENCIA.indexOf(c) < 0; })) return null;
   return CLASES_LICENCIA.filter(function (c) { return l.indexOf(c) >= 0; }).join(', ');
+}
+
+/** Qué otras clases habilitan para lo mismo que cada una (Ley 18.290, artículo 12). */
+var TAMBIEN_SIRVEN = { A1: ['A2', 'A3'], A2: ['A3'], A4: ['A5'], B: ['A1', 'A2', 'A3', 'A4', 'A5'] };
+
+/**
+ * Si el conductor puede llevar el vehículo en esa fecha. Devuelve null, o {bloquea, texto}.
+ * clases: las del conductor; aceptadas: las que sirven para el vehículo, basta una. Un dato sin registrar avisa, no impide.
+ * Sin aceptadas ni patente revisa solo la vigencia.
+ */
+function revisarLicencia(conductor, vehiculo, fecha) {
+  if (conductor.vence && conductor.vence < fecha) return { bloquea: true, texto: conductor.nombre + ' tiene la licencia vencida a esa fecha' };
+  if (!vehiculo) return null;
+  var tiene = limpiarClases(conductor.clases), sirven = limpiarClases(vehiculo.aceptadas);
+  if (!sirven) return { bloquea: false, texto: 'Falta registrar qué licencia exige ' + vehiculo.patente };
+  if (!tiene) return { bloquea: false, texto: 'Falta registrar la licencia de ' + conductor.nombre };
+  sirven = sirven.split(', '); tiene = tiene.split(', ');
+  var ok = tiene.some(function (c) { return sirven.some(function (s) { return s === c || (TAMBIEN_SIRVEN[s] || []).indexOf(c) >= 0; }); });
+  if (!ok) return { bloquea: true, texto: 'La licencia ' + tiene.join(', ') + ' de ' + conductor.nombre + ' no sirve para ' + vehiculo.patente + ', que exige ' + sirven.join(' o ') };
+  return conductor.vence ? null : { bloquea: false, texto: 'Falta registrar el vencimiento de la licencia de ' + conductor.nombre };
 }
 
 /** Días que faltan para el próximo cumpleaños (0 = hoy). El 29 de febrero se celebra el 1 de marzo en años no bisiestos. */

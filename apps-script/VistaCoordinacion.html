@@ -139,6 +139,7 @@ function campos(lista, v) {
   return '<div class="rejilla r2" style="gap:0 12px">' + lista.map(function (c) {
     var val = v[c.k] === undefined || v[c.k] === null ? '' : v[c.k];
     if (c.t === 'date') val = String(val).slice(0, 10);
+    if (c.t === 'clases') return '<div class="ancho" onchange="this.querySelector(\'[name]\').value=clasesDe(this)">' + htmlClases(String(val).split(/[,\s]+/), c.l) + '<input type="hidden" name="' + c.k + '" value="' + esc(val) + '"><p class="nota">' + c.ayuda + '</p></div>';
     var ctl = c.t === 'select'
       ? '<select class="in" name="' + c.k + '">' + c.o.map(function (o) { return '<option' + (String(o) === String(val) ? ' selected' : '') + '>' + esc(o) + '</option>'; }).join('') + '</select>'
       : c.t === 'textarea' ? '<textarea class="in" name="' + c.k + '">' + esc(val) + '</textarea>'
@@ -369,7 +370,7 @@ function verSolicitud(id) {
         var caja = m.querySelector('#a-avisos');
         caja.innerHTML = '<p class="suave peq">Revisando reglas…</p>';
         llamar('api_avisosAsignacion', s.id, pat.value, con.value).then(function (r) {
-          caja.innerHTML = (r.avisos.length ? r.avisos.map(function (a) { return '<div class="alerta ' + (a.codigo === 'vencimientos' || a.codigo === 'cruce' || a.codigo === 'ausencia' ? 'alta' : 'media') + '">' + (a.regla ? 'Regla ' + a.regla + ': ' : '') + esc(a.texto) + '</div>'; }).join('') : '<div class="alerta ok">Sin observaciones para esta asignación.</div>') +
+          caja.innerHTML = (r.avisos.length ? r.avisos.map(function (a) { return '<div class="alerta ' + (a.codigo === 'vencimientos' || a.codigo === 'cruce' || a.codigo === 'ausencia' || a.codigo === 'licencia' ? 'alta' : 'media') + '">' + (a.regla ? 'Regla ' + a.regla + ': ' : '') + esc(a.texto) + '</div>'; }).join('') : '<div class="alerta ok">Sin observaciones para esta asignación.</div>') +
             '<p class="peq"><b>Al aprobar se redacta:</b> ' + r.reglas.map(function (n) { return esc(NOMBRE_REGLA[n]) + ' (regla ' + n + ')'; }).join(' · ') + '.</p>';
         }).catch(fallo);
       }
@@ -410,7 +411,7 @@ function pintarSugerencias(caja, g, usar) {
     return '<article' + (i ? '' : ' class="mejor"') + '>' + (i ? '' : '<span class="etq info">Mejor opción</span>') + '<b>' + esc(o.patente) + '</b><span>' + esc(corto(o.conductor)) + '</span><ul>' +
       o.reparos.map(function (x) { return '<li class="rep">' + esc(x) + '</li>'; }).join('') + o.motivos.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') +
       '</ul><button type="button" class="btn ' + (i ? 'sec ' : '') + 'chico" data-i="' + i + '">Usar esta</button></article>';
-  }).join('') + '</div>' + desc + '<p class="nota" style="margin-bottom:14px">No compara la clase de licencia con la que exige el vehículo: confírmela antes de aprobar.</p>';
+  }).join('') + '</div>' + desc + '<p class="nota" style="margin-bottom:14px">Solo aparecen conductores con licencia adecuada y vigente, o con ese dato por registrar.</p>';
   caja.querySelectorAll('button[data-i]').forEach(function (b) {
     b.onclick = function () {
       usar(g.opciones[+b.dataset.i]);
@@ -437,7 +438,7 @@ function modFlota(p) {
     var vis = lista.filter(function (v) { return FILTRO_FLOTA === 'Todos' || v.estado === FILTRO_FLOTA; });
     var filas = vis.map(function (v) {
       var i = lista.indexOf(v);
-      return '<tr class="clic" onclick="editarVehiculo(' + i + ')"><td class="num">' + (i + 1) + '</td><td><b>' + esc(v.patente) + '</b><br><span class="suave peq">' + esc(v.marcaModelo || 'Marca por registrar') + '</span></td><td>' + esc(v.tipo) + '<br><span class="suave peq">' + esc(v.capacidad) + ' plazas</span></td>' +
+      return '<tr class="clic" onclick="editarVehiculo(' + i + ')"><td class="num">' + (i + 1) + '</td><td><b>' + esc(v.patente) + '</b><br><span class="suave peq">' + esc(v.marcaModelo || 'Marca por registrar') + '</span></td><td>' + esc(v.tipo) + '<br><span class="suave peq">' + esc(v.capacidad) + ' plazas<br>' + (/^[A-F]\d?/.test(v.licenciaRequerida) ? 'Licencia ' + esc(String(v.licenciaRequerida).replace(/, /g, ' o ')) : 'Licencia por definir') + '</span></td>' +
         '<td>' + etqEstado(v.estado) + '</td><td class="peq">' + esc(v.ubicacion) + '</td><td class="peq">' + esc(v.tag) + '</td>' +
         '<td>' + etqEstado(v.vencimientos.estado) + '<div class="suave peq">' + esc(v.vencimientos.detalle) + '</div></td><td class="peq num">' + esc(v.ultimoFolio || '—') + '</td>' +
         '<td>' + barra(v.mantencion.avance) + '<div class="suave peq" style="margin-top:4px">' + miles(v.kmActual) + ' km</div></td><td class="peq" style="min-width:170px">' + accionSugerida(v) + '</td></tr>';
@@ -454,10 +455,11 @@ function editarVehiculo(i) {
     { k: 'tipo', l: 'Tipo', t: 'select', o: ['Camioneta', 'Furgón', 'Minibús', 'Camión', 'Automóvil'] }, { k: 'marcaModelo', l: 'Marca y modelo' },
     { k: 'estado', l: 'Estado', t: 'select', o: ['Operativa', 'Sin movimiento', 'En taller', 'De baja'] }, { k: 'ubicacion', l: 'Ubicación' },
     { k: 'tag', l: 'TAG', t: 'select', o: ['Con TAG', 'Sin TAG', 'TAG devuelto a DAF'] }, { k: 'capacidad', l: 'Capacidad de pasajeros', t: 'number' },
-    { k: 'licenciaRequerida', l: 'Licencia requerida' }, { k: 'kmActual', l: 'Kilometraje actual', t: 'number' },
+    { k: 'kmActual', l: 'Kilometraje actual', t: 'number' },
     { k: 'kmUltimaMantencion', l: 'Km de la última mantención', t: 'number' }, { k: 'fechaUltimaMantencion', l: 'Fecha de la última mantención', t: 'date' },
     { k: 'revisionVence', l: 'Revisión técnica vence', t: 'date' }, { k: 'soapVence', l: 'SOAP vence', t: 'date' }, { k: 'permisoVence', l: 'Permiso de circulación vence', t: 'date' },
-    { k: 'ultimoFolio', l: 'Último folio de bitácora' }, { k: 'notas', l: 'Notas', t: 'textarea' }]);
+    { k: 'ultimoFolio', l: 'Último folio de bitácora' }, { k: 'notas', l: 'Notas', t: 'textarea' },
+    { k: 'licenciaRequerida', l: 'Licencias que sirven para conducirlo', t: 'clases', ayuda: 'Basta que el conductor tenga una. <b>B:</b> hasta 9 asientos sin contar al conductor, o carga de hasta 3.500 kg de peso bruto. <b>A2:</b> de 10 a 17 asientos, y hasta 32 con requisitos adicionales. <b>A3:</b> pasajeros sin límite de asientos. <b>A4 y A5:</b> carga sobre 3.500 kg. Confírmelo con el padrón del vehículo.' }]);
   var fotos = v && v.ultimasFotos.length ? '<p class="peq"><b>Últimas fotos:</b> ' + v.ultimasFotos.map(function (f) { return '<a target="_blank" href="' + esc(f.url) + '">' + esc(f.angulo) + ' (' + fecha(f.fecha) + ')</a>'; }).join(' · ') + '</p>' : '';
   editar(v ? 'Ficha de ' + esc(v.patente) : 'Agregar vehículo', lista, v || { estado: 'Operativa', tag: 'Sin TAG' }, function (d) {
     var pat = v ? v.patente : String(d.patente || '').toUpperCase().trim();
@@ -605,7 +607,7 @@ function modReemplazos(p) {
         coord && claras > 1 ? '<button class="btn" onclick="cubrirTodo(this)">Asignar ' + claras + ' sin observaciones</button>' : '') +
       '<div class="flujo">' + seccion('Ausencias', 'Vigentes y programadas. Quien está ausente no aparece en las sugerencias.', tabla(['Conductor', 'Tipo', 'Fechas', 'Estado', '<span class="sr">Acción</span>'], aus, 'No hay ausencias registradas.')) +
       seccion('Reemplazos asignados', 'Valen solo para ese día. La calendarización semanal no cambia.', tabla(['Día', 'Programa', 'En vez de', 'Va', '<span class="sr">Acción</span>'], hechos, 'No hay reemplazos asignados.')) + '</div>' +
-      '<p class="nota">Al asignar se avisa por correo al conductor que cubre. Si es una salida aprobada, también al solicitante, y los documentos se redactan de nuevo. El portal no compara la clase de licencia con la que exige el vehículo: confírmela antes de asignar.</p></div>',
+      '<p class="nota">Al asignar se avisa por correo al conductor que cubre. Si es una salida aprobada, también al solicitante, y los documentos se redactan de nuevo. No se puede asignar a quien no tenga la licencia que exige el vehículo.</p></div>',
       coord ? '<button class="btn sec" onclick="reportarFalla()">Vehículo con falla</button><button class="btn sec" onclick="registrarAusencia()">Registrar ausencia</button>' : '');
   }).catch(fallaEn(p));
 }

@@ -15,9 +15,10 @@ function _edadDe(v) {
 
 function _fichaDe(c, archivos) {
   var f = buscar('Fichas', 'conductor', c.nombre) || {}, e = _edadDe(f.nacimiento);
+  var lic = _licencia(c, buscar('Flota', 'patente', c.patenteHabitual), _hoy());
   return {
     nombre: c.nombre, activo: c.activo, correo: c.correo, patenteHabitual: c.patenteHabitual,
-    claseLicencia: c.claseLicencia === 'Por registrar' ? '' : c.claseLicencia, licenciaVence: c.licenciaVence,
+    claseLicencia: c.claseLicencia === 'Por registrar' ? '' : c.claseLicencia, licenciaVence: c.licenciaVence, licenciaNoSirve: lic && lic.bloquea ? lic.texto : '',
     rut: limpiarRut(f.rut) || String(f.rut || ''), telefono: limpiarTelefono(f.telefono) || String(f.telefono || ''),
     nacimiento: f.nacimiento || '', edad: e.edad, cumpleEn: e.cumpleEn,
     emergenciaTelefono: limpiarTelefono(f.emergenciaTelefono) || String(f.emergenciaTelefono || ''),

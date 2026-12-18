@@ -195,6 +195,8 @@ function api_inicio() {
   });
   var fichas = leer('Envios_ficha').filter(function (e) { return e.estado === 'Por revisar'; });
   if (fichas.length) alertas.push({ nivel: 'media', modulo: 'conductores', texto: fichas.length === 1 ? fichas[0].conductor + ' envió sus datos y espera la revisión de Coordinación.' : fichas.length + ' conductores enviaron sus datos y esperan la revisión de Coordinación.' });
+  var sinClase = leer('Flota').filter(function (v) { return v.estado === 'Operativa' && !limpiarClases(v.licenciaRequerida); }).length;
+  if (sinClase) alertas.push({ nivel: 'media', modulo: 'flota', texto: 'Falta registrar qué licencia exige' + (sinClase === 1 ? ' 1 vehículo.' : 'n ' + sinClase + ' vehículos.') + ' Sin ese dato el portal no puede comparar.' });
   var ots = leer('Ordenes_trabajo').filter(function (o) { return o.estado !== 'Cerrada'; });
   var enCurso = leer('Viajes').filter(function (v) { return v.estado === 'En curso'; });
   var borradores = leer('Documentos').filter(function (d) { return d.estado === 'Borrador'; });
@@ -297,7 +299,7 @@ function _horasConSalida(conductor, sol, u, fer) {
 
 /**
  * Lo programado en un día: bloques de la calendarización y salidas aprobadas, con su horario en minutos.
- * problema: por qué no puede hacerse tal como está (conductor ausente o vehículo fuera de servicio), o null.
+ * problema: por qué no puede hacerse tal como está (conductor ausente, licencia que no sirve o vehículo fuera de servicio), o null.
  */
 function _ocupacionDia(fecha, u, fer) {
   var iso = isoFecha(fecha), hoy = _hoy();
@@ -366,17 +368,21 @@ function _sugerir(sol, clave, u, fer) {
   var inicio = new Date(sol.fecha.getFullYear(), sol.fecha.getMonth(), sol.fecha.getDate(), 0, tramo.ini);
   var vehiculos = leer('Flota').map(function (v) {
     return { patente: v.patente, tipo: v.tipo, capacidad: v.capacidad === '' ? null : +v.capacidad, operativo: v.estado === 'Operativa',
-      bloqueado: _vencimientosVehiculo(v, u, sol.fecha).bloquea, mantencion: _mantencionVehiculo(v, u).estado };
+      bloqueado: _vencimientosVehiculo(v, u, sol.fecha).bloquea, aceptadas: v.licenciaRequerida, mantencion: _mantencionVehiculo(v, u).estado };
   });
   var ausencias = _ausencias();
   var conductores = leer('Conductores').filter(function (c) { return c.activo !== 'No'; }).map(function (c) {
-    var lic = fechaDe(c.licenciaVence);
-    return { nombre: c.nombre, patenteHabitual: c.patenteHabitual, licenciaVencida: !!lic && lic < sol.fecha,
+    return { nombre: c.nombre, patenteHabitual: c.patenteHabitual, clases: c.claseLicencia, vence: fechaDe(c.licenciaVence),
       ausente: !!ausenciaEn(ausencias, c.nombre, sol.fecha, tramo, u),
       horas: _horasConSalida(c.nombre, sol, u, fer), ultimoTermino: _ultimoTermino(c.nombre, inicio, clave) };
   });
   var ocupacion = _ocupando(_ocupacionDia(sol.fecha, u, fer)).filter(function (o) { return o.clave !== clave; });
   return sugerirAsignacion(sol, vehiculos, conductores, ocupacion, u);
+}
+
+/** Compara la licencia del conductor con la que exige el vehículo. v puede faltar. Ver revisarLicencia. */
+function _licencia(c, v, fecha) {
+  return c ? revisarLicencia({ nombre: c.nombre, clases: c.claseLicencia, vence: fechaDe(c.licenciaVence) }, v ? { patente: v.patente, aceptadas: v.licenciaRequerida } : null, fecha) : null;
 }
 
 /** Avisos al asignar un vehículo y conductor a una solicitud (reglas 8, 9, 14, 15). */
@@ -406,6 +412,8 @@ function api_avisosAsignacion(id, patente, conductor) {
   if (conductor && ausenciaEn(_ausencias(), conductor, sol.fecha, { ini: aMinutos(sol.salida), fin: aMinutos(sol.regreso) }, u)) {
     avisos.push({ codigo: 'ausencia', texto: conductor + ' tiene una ausencia registrada en esa fecha.' });
   }
+  var lic = conductor && _licencia(buscar('Conductores', 'nombre', conductor), v, sol.fecha);
+  if (lic) avisos.unshift({ codigo: lic.bloquea ? 'licencia' : 'licencia-dato', texto: lic.texto + '.' });
   return paraCliente({ avisos: avisos, reglas: reglasAlAprobar(sol, fer, u) });
 }
 
@@ -431,8 +439,8 @@ function api_resolverSolicitud(id, r) {
   var um = umbrales();
   if (_vencimientosVehiculo(v, um).bloquea) throw new Error(r.patente + ' tiene documentos vencidos (regla 9). Asigne otro vehículo.');
   var check = api_avisosAsignacion(id, r.patente, r.conductor);
-  var ausente = check.avisos.filter(function (a) { return a.codigo === 'ausencia'; })[0];
-  if (ausente) throw new Error(ausente.texto + ' Asigne a otro conductor.');
+  var impide = check.avisos.filter(function (a) { return a.codigo === 'ausencia' || a.codigo === 'licencia'; })[0];
+  if (impide) throw new Error(impide.texto + ' Asigne a otro conductor' + (impide.codigo === 'licencia' ? ' o vehículo.' : '.'));
   var anticipacion = check.avisos.some(function (a) { return a.codigo === 'anticipacion'; });
   if (anticipacion && !_si(s.vistoBuenoDirector) && !r.vistoBueno) {
     throw new Error('La solicitud tiene menos de 48 horas de anticipación: requiere visto bueno del Director (regla 14). Marque la casilla de visto bueno si ya lo tiene.');
@@ -530,6 +538,10 @@ var CAMPOS_VEHICULO = ['tipo', 'marcaModelo', 'estado', 'ubicacion', 'tag', 'cap
 function api_guardarVehiculo(patente, cambios) {
   exigir(COORD);
   var limpio = _limpiar(cambios, CAMPOS_VEHICULO);
+  if ('licenciaRequerida' in limpio) {
+    limpio.licenciaRequerida = limpiarClases(String(limpio.licenciaRequerida || '').replace('Por registrar', ''));
+    if (limpio.licenciaRequerida === null) throw new Error('Marque las licencias que sirven para este vehículo.');
+  }
   if (!buscar('Flota', 'patente', patente)) {
     if (!/^[A-Z]{2,4}-?\d{2,4}$/.test(String(patente).toUpperCase())) throw new Error('Patente no válida.');
     limpio.patente = String(patente).toUpperCase();
@@ -844,6 +856,8 @@ function api_iniciarViaje(d) {
   var patente = sol ? sol.patente : (d.patente || c.patenteHabitual);
   var v = buscar('Flota', 'patente', patente);
   if (!v) throw new Error('Indique el vehículo.');
+  var lic = _licencia(c, v, _hoy());
+  if (lic && lic.bloquea) throw new Error(lic.texto + '. No inicie el viaje y avise a Coordinación.');
   if (v.kmActual && km < +v.kmActual - 5) throw new Error('El kilometraje (' + km + ') es menor que el último registrado para ' + patente + ' (' + v.kmActual + '). Revise el odómetro.');
   if (!sol && !String(d.destino || '').trim()) throw new Error('Indique el destino.');
   var n = agregar('Viajes', {
