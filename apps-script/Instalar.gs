@@ -68,17 +68,17 @@ function _sembrar() {
   if (_vacia('Flota')) {
     // Datos reales de la planilla de vehículos de DIDECO (hoja maestra). Capacidades de ejemplo, por confirmar.
     [
-      ['JJLD-77', 'Camioneta', 'Operativa', 'Errázuriz 242', 'Con TAG', 4, '0025974'],
-      ['TSWF-79', 'Camioneta', 'Operativa', 'Errázuriz 242', 'Con TAG', 4, '0028138 a 0028139'],
-      ['SBRH-87', 'Camioneta', 'Operativa', 'Errázuriz 242', 'Con TAG', 4, '0024593 a 0024594'],
-      ['VHZT-24', 'Camión', 'Operativa', 'Errázuriz 242', 'Con TAG', 2, '0029413 a 0029415'],
-      ['SZFB-46', 'Minibús', 'Operativa', 'Centro Cultural Rosario', 'Con TAG', 19, '0027739 a 0027740'],
-      ['TFLH-11', 'Camioneta', 'Operativa', 'Errázuriz 242 / Edificio Consistorial', 'Con TAG', 4, '0026960 a 0026961'],
-      ['GDZS-63', 'Furgón', 'Operativa', 'Serrano / Educación', 'Con TAG', 9, 'Sin movimiento en junio'],
-      ['DKDT-31', 'Camioneta', 'Sin movimiento', 'Errázuriz 242', 'Sin TAG', 4, '0024357 a 0024358'],
-      ['DLHS-66', 'Furgón', 'Sin movimiento', 'Gimnasio Municipal', 'TAG devuelto a DAF', 9, 'Sin movimiento'],
-      ['GDZS-64', 'Furgón', 'Sin movimiento', 'Gimnasio Municipal', 'TAG devuelto a DAF', 9, 'Sin movimiento'],
-      ['DRHR-23', 'Furgón', 'Sin movimiento', 'Gimnasio Municipal', 'TAG devuelto a DAF', 9, 'Sin movimiento']
+      ['EJMP-01', 'Camioneta', 'Operativa', 'Errázuriz 242', 'Con TAG', 4, '0025974'],
+      ['EJMP-02', 'Camioneta', 'Operativa', 'Errázuriz 242', 'Con TAG', 4, '0028138 a 0028139'],
+      ['EJMP-03', 'Camioneta', 'Operativa', 'Errázuriz 242', 'Con TAG', 4, '0024593 a 0024594'],
+      ['EJMP-04', 'Camión', 'Operativa', 'Errázuriz 242', 'Con TAG', 2, '0029413 a 0029415'],
+      ['EJMP-05', 'Minibús', 'Operativa', 'Centro Cultural Rosario', 'Con TAG', 19, '0027739 a 0027740'],
+      ['EJMP-06', 'Camioneta', 'Operativa', 'Errázuriz 242 / Edificio Consistorial', 'Con TAG', 4, '0026960 a 0026961'],
+      ['EJMP-07', 'Furgón', 'Operativa', 'Serrano / Educación', 'Con TAG', 9, 'Sin movimiento en junio'],
+      ['EJMP-08', 'Camioneta', 'Sin movimiento', 'Errázuriz 242', 'Sin TAG', 4, '0024357 a 0024358'],
+      ['EJMP-09', 'Furgón', 'Sin movimiento', 'Gimnasio Municipal', 'TAG devuelto a DAF', 9, 'Sin movimiento'],
+      ['EJMP-10', 'Furgón', 'Sin movimiento', 'Gimnasio Municipal', 'TAG devuelto a DAF', 9, 'Sin movimiento'],
+      ['EJMP-11', 'Furgón', 'Sin movimiento', 'Gimnasio Municipal', 'TAG devuelto a DAF', 9, 'Sin movimiento']
     ].forEach(function (f) {
       agregar('Flota', { patente: f[0], tipo: f[1], estado: f[2], ubicacion: f[3], tag: f[4], capacidad: f[5],
         ultimoFolio: f[6], marcaModelo: 'Por registrar', licenciaRequerida: 'Por registrar' });
@@ -86,11 +86,11 @@ function _sembrar() {
   }
   if (_vacia('Conductores')) {
     [
-      ['Juan Pérez González', 'Por registrar', 'JJLD-77', '', ''],
-      ['Pedro Muñoz Silva', 'Por registrar', 'TSWF-79', '', ''],
-      ['Carlos Díaz Morales', 'Por registrar', 'SBRH-87', '', ''],
-      ['Jorge Rojas Fuentes', 'Por registrar', 'TFLH-11', '', ''],
-      ['Mario Araya Castro', 'Planta, auxiliar grado 15', 'SZFB-46', '', 20]
+      ['Juan Pérez González', 'Por registrar', 'EJMP-01', '', ''],
+      ['Pedro Muñoz Silva', 'Por registrar', 'EJMP-02', '', ''],
+      ['Carlos Díaz Morales', 'Por registrar', 'EJMP-03', '', ''],
+      ['Jorge Rojas Fuentes', 'Por registrar', 'EJMP-06', '', ''],
+      ['Mario Araya Castro', 'Planta, auxiliar grado 15', 'EJMP-05', '', 20]
     ].forEach(function (f) {
       agregar('Conductores', { nombre: f[0], calidadJuridica: f[1], patenteHabitual: f[2], correo: '',
         claseLicencia: 'Por registrar', topeDiurnas: f[3], topeNocturnas: f[4], activo: 'Sí' });
