@@ -42,41 +42,80 @@ function mapa(destino) {
   return '<a class="btn sec chico" target="_blank" href="https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(destino + ', Rengo, Chile') + '">Mapa</a>';
 }
 
-function htmlHoy() {
-  var d = HOY, h = '';
-  if (!d.jornada || !d.jornada.entrada) h += '<div class="alerta media">Aún no marca la entrada. <a href="#" onclick="irC(\'jornada\');return false">Marcar entrada</a></div>';
-  if (d.enCurso) {
-    var v = d.enCurso;
-    h += '<div class="tarjeta" style="border-color:var(--azul);box-shadow:0 0 0 1px var(--azul)"><span class="etq info">Viaje en curso</span>' +
-      '<h2 style="margin-top:8px">' + esc(v.destino) + '</h2><p class="suave">' + esc(v.unidad || v.motivo) + ' · ' + esc(v.patente) + ' · salió ' + esc(hora(v.horaSalida)) + ' con ' + miles(v.kmSalida) + ' km</p>' +
-      '<form id="cerrar"><label class="campo">Kilometraje de llegada<input class="in" type="number" inputmode="numeric" name="km" min="' + esc(v.kmSalida) + '" required></label>' +
-      '<label class="campo">Novedades del viaje <small>opcional</small><textarea class="in" name="novedad" placeholder="Ej.: sin novedad, ruido al frenar, neumático bajo"></textarea></label>' +
-      '<label class="campo" style="flex-direction:row;gap:8px;align-items:center;font-weight:500"><input type="checkbox" name="mecanica" style="width:20px;height:20px"> Es una falla mecánica (abre una orden de trabajo)</label>' +
-      '<button class="btn grande" type="submit">Cerrar viaje</button></form></div>';
-    setTimeout(function () {
-      var f = document.getElementById('cerrar');
-      if (f) f.onsubmit = function (e) {
-        e.preventDefault();
-        var x = datosDe(f);
-        if (x.mecanica && !x.novedad.trim()) { tostada('Describa la falla mecánica.', true); return; }
-        conBoton(f.querySelector('button'), llamar('api_cerrarViaje', v.id, x)).then(function (r) { tostada('Viaje cerrado: ' + (x.km - v.kmSalida) + ' km.'); recargarHoy(r); });
-      };
-    });
+/** Tarjeta con el siguiente paso: un solo botón grande, el que corresponde en este momento. */
+function htmlPaso(d) {
+  var p = d.paso, j = d.jornada || {}, s, b;
+  function caja(antes, titulo, pie, boton, accion, clase, otras) {
+    return '<section class="paso"><small>' + antes + '</small><h2>' + titulo + '</h2>' + (pie ? '<p>' + pie + '</p>' : '') +
+      (boton ? '<button class="btn-paso ' + (clase || '') + '" onclick="' + accion + '">' + boton + '</button>' : '') + (otras ? '<div class="otras">' + otras + '</div>' : '') + '</section>';
   }
-  var pendientes = d.salidas.filter(function (s) { return !s.hecha; });
-  h += '<h2 style="margin:16px 4px 10px">Salidas asignadas hoy</h2>';
-  if (!pendientes.length && !d.bloques.length) h += '<div class="tarjeta vacio">No tiene salidas ni bloques programados hoy.</div>';
-  pendientes.forEach(function (s) {
-    h += '<div class="tarjeta"><div style="display:flex;justify-content:space-between;gap:8px"><b>' + esc(hora(s.salida)) + '–' + esc(hora(s.regreso)) + '</b><span class="etq">' + esc(s.id) + '</span></div>' +
-      '<h3 style="margin:6px 0 2px">' + esc(s.destino) + '</h3><p class="suave peq">' + esc(s.unidad) + ' · ' + esc(s.motivo) + ' · ' + esc(s.pasajeros) + ' pasajeros · ' + esc(s.patente) + '</p>' +
-      '<div style="display:flex;gap:8px;margin-top:8px">' + (d.enCurso ? '' : '<button class="btn" onclick="iniciarSalida(\'' + esc(s.id) + '\',\'' + esc(s.patente) + '\')">Iniciar viaje</button>') + mapa(s.destino) + '</div></div>';
+  if (p.accion === 'llegar') {
+    var v = d.enCurso;
+    return caja('Viaje en curso desde las ' + esc(hora(v.horaSalida)), esc(v.destino), esc(v.unidad || v.motivo) + ' · ' + esc(v.patente) + ' · salió con ' + miles(v.kmSalida) + ' km', 'Llegué', 'cerrarViaje()', 'llegar', mapa(v.destino));
+  }
+  if (p.accion === 'fin') return caja('Jornada cerrada a las ' + esc(hora(j.salida)), 'Terminó por hoy', 'Horas extra: ' + hm(j.diurnasMin) + ' diurnas, ' + hm(j.nocturnasMin) + ' nocturnas.');
+  if (p.accion === 'entrada') return caja('Para comenzar', 'Marque su entrada', 'La hora queda registrada al tocar el botón.', 'Iniciar jornada', 'marcar(\'entrada\', this)');
+  if (p.accion === 'inicioColacion') return caja('Hora de colación', 'Marque su pausa', '', 'Iniciar colación', 'marcar(\'inicioColacion\', this)');
+  if (p.accion === 'finColacion') return caja('En colación desde las ' + esc(hora(j.inicioColacion)), 'Marque cuando vuelva', '', 'Terminar colación', 'marcar(\'finColacion\', this)');
+  if (p.accion === 'salida') {
+    s = d.salidas.filter(function (x) { return x.id === p.id; })[0];
+    return caja('Siguiente salida · ' + esc(hora(s.salida)) + '–' + esc(hora(s.regreso)), esc(s.destino), esc(s.unidad) + ' · ' + esc(s.pasajeros) + ' pasajeros · ' + esc(s.patente), 'Salir', 'iniciarSalida(\'' + esc(s.id) + '\',\'' + esc(s.patente) + '\')', '', mapa(s.destino));
+  }
+  if (p.accion === 'bloque') {
+    b = d.bloques[p.i];
+    return caja('Programa de la ' + esc(String(b.bloque).toLowerCase()), esc(b.unidad), d.vehiculo ? esc(d.vehiculo.patente) : '', 'Salir', 'iniciarBloque(' + p.i + ')');
+  }
+  if (p.accion === 'terminar') return caja('Sin salidas pendientes', 'Cierre su jornada', '', 'Terminar jornada', 'terminarJornada()');
+  return caja('Sin salidas pendientes', 'Está disponible', 'Si sale por otro encargo, regístrelo aquí.', 'Registrar un viaje', 'iniciarBloque(-1)');
+}
+
+/** Lo que no es el siguiente paso, pero puede necesitarse. */
+function htmlOtras(d) {
+  var j = d.jornada || {}, o = [];
+  if (j.salida) return '';
+  if (!d.enCurso && d.paso.accion !== 'otro') o.push(['Registrar otro viaje', 'iniciarBloque(-1)']);
+  if (j.entrada && !j.inicioColacion && d.paso.accion !== 'inicioColacion') o.push(['Iniciar colación', 'marcar(\'inicioColacion\', this)']);
+  if (j.entrada && !d.enCurso && d.paso.accion !== 'terminar') o.push(['Terminar jornada', 'terminarJornada()']);
+  return o.length ? '<details class="mas"><summary>Otras acciones</summary>' + o.map(function (x) { return '<button class="btn sec" onclick="' + x[1] + '">' + x[0] + '</button>'; }).join('') + '</details>' : '';
+}
+
+function terminarJornada() {
+  modal('<h2>Terminar jornada</h2><p>Se registrará la salida con la hora actual. Después solo coordinación puede corregirla.</p>' +
+    '<div class="acciones"><button class="btn sec" onclick="cerrarModal()">Volver</button><button class="btn" id="tj-ok">Terminar jornada</button></div>', function (m) {
+    m.querySelector('#tj-ok').onclick = function () { conBoton(this, llamar('api_marcarJornada', 'salida')).then(function (r) { cerrarModal(); tostada('Jornada cerrada.'); recargarHoy(r); }); };
   });
-  d.bloques.forEach(function (b, i) {
-    h += '<div class="tarjeta"><div style="display:flex;justify-content:space-between"><b>' + esc(b.bloque) + '</b><span class="etq">Calendarización</span></div>' +
-      '<h3 style="margin:6px 0 8px">' + esc(b.unidad) + '</h3>' +
-      (d.enCurso ? '' : '<button class="btn sec" onclick="iniciarBloque(' + i + ')">Iniciar viaje de ' + esc(b.unidad) + '</button>') + '</div>';
+}
+
+function cerrarViaje() {
+  var v = HOY.enCurso;
+  modal('<h2>Llegada a ' + esc(v.destino) + '</h2><form id="cerrar"><label class="campo">Kilometraje de llegada <small>salió con ' + miles(v.kmSalida) + ' km</small><input class="in" type="number" inputmode="numeric" name="km" min="' + esc(v.kmSalida) + '" required></label>' +
+    '<label class="campo">Novedades del viaje <small>opcional</small><textarea class="in" name="novedad" placeholder="Ej.: ruido al frenar, neumático bajo"></textarea></label>' +
+    '<label class="campo" style="flex-direction:row;gap:8px;align-items:center;font-weight:500"><input type="checkbox" name="mecanica" style="width:22px;height:22px"> Es una falla mecánica (abre una orden de trabajo)</label>' +
+    '<button class="btn grande" type="submit">Cerrar viaje</button><button class="btn sec" type="button" style="width:100%;margin-top:8px;min-height:48px" onclick="cerrarModal()">Volver</button></form>', function (m) {
+    var f = m.querySelector('#cerrar');
+    f.onsubmit = function (e) {
+      e.preventDefault();
+      var x = datosDe(f);
+      if (x.mecanica && !x.novedad.trim()) { tostada('Describa la falla mecánica.', true); return; }
+      conBoton(f.querySelector('button'), llamar('api_cerrarViaje', v.id, x)).then(function (r) { cerrarModal(); tostada('Viaje cerrado: ' + (x.km - v.kmSalida) + ' km.'); recargarHoy(r); });
+    };
   });
-  if (!d.enCurso) h += '<button class="btn sec" style="width:100%;margin-bottom:16px" onclick="iniciarBloque(-1)">Registrar otro viaje</button>';
+}
+
+function htmlHoy() {
+  var d = HOY, h = htmlPaso(d) + htmlOtras(d);
+  var puedeSalir = ['llegar', 'entrada', 'finColacion', 'fin'].indexOf(d.paso.accion) < 0;
+  // El resto del día, sin repetir lo que ya está en el botón principal
+  var resto = d.salidas.filter(function (s) { return !s.hecha && !(d.paso.accion === 'salida' && d.paso.id === s.id); }).map(function (s) {
+    return { orden: hora(s.salida), html: '<div class="tarjeta" style="gap:6px;padding:16px;margin-bottom:10px"><div class="tit"><b>' + esc(hora(s.salida)) + '–' + esc(hora(s.regreso)) + '</b><span class="etq">' + esc(s.id) + '</span></div>' +
+      '<h3 style="margin:0">' + esc(s.destino) + '</h3><p class="suave peq" style="margin:0">' + esc(s.unidad) + ' · ' + esc(s.motivo) + ' · ' + esc(s.pasajeros) + ' pasajeros · ' + esc(s.patente) + '</p>' +
+      (!puedeSalir ? '' : '<button class="btn sec" onclick="iniciarSalida(\'' + esc(s.id) + '\',\'' + esc(s.patente) + '\')">Salir ahora</button>') + '</div>' };
+  }).concat(d.bloques.map(function (b, i) {
+    if (d.paso.accion === 'bloque' && d.paso.i === i) return null;
+    return { orden: b.bloque === 'Mañana' ? '08:30' : '14:00', html: '<div class="tarjeta" style="gap:8px;padding:16px;margin-bottom:10px"><div class="tit"><b>' + esc(b.unidad) + '</b><span class="etq">' + esc(b.bloque) + '</span></div>' +
+      (!puedeSalir ? '' : '<button class="btn sec" onclick="iniciarBloque(' + i + ')">Salir ahora</button>') + '</div>' };
+  }).filter(Boolean)).sort(function (a, b) { return a.orden < b.orden ? -1 : 1; });
+  if (resto.length) h += '<h2 style="margin:16px 4px 10px">También hoy</h2>' + resto.map(function (x) { return x.html; }).join('');
   if (d.hechosHoy.length) {
     h += '<h2 style="margin:16px 4px 10px">Viajes de hoy</h2><div class="tarjeta">' + d.hechosHoy.map(function (v) {
       return '<div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--linea2)"><span>' + esc(hora(v.horaSalida)) + '–' + esc(hora(v.horaLlegada) || '…') + ' · ' + esc(v.destino) + '</span><b class="num">' + (v.km !== '' ? esc(v.km) + ' km' : '') + '</b></div>';
@@ -92,7 +131,7 @@ function htmlHoy() {
 
 function iniciarSalida(id, patente) {
   modal('<h2>Iniciar viaje ' + esc(id) + '</h2><p class="suave">Vehículo ' + esc(patente) + '</p>' +
-    '<label class="campo">Kilometraje de salida (odómetro)<input class="in" type="number" inputmode="numeric" id="km-ini"></label>' +
+    '<label class="campo">Kilometraje de salida (odómetro) <small>último registrado: ' + miles(HOY.km[patente]) + '</small><input class="in" type="number" inputmode="numeric" id="km-ini"></label>' +
     '<div class="acciones"><button class="btn sec" onclick="cerrarModal()">Cancelar</button><button class="btn" id="ok-ini">Iniciar</button></div>', function (m) {
     m.querySelector('#ok-ini').onclick = function () {
       conBoton(this, llamar('api_iniciarViaje', { idSolicitud: id, km: m.querySelector('#km-ini').value })).then(function (r) { cerrarModal(); tostada('Buen viaje.'); recargarHoy(r); });
@@ -109,8 +148,9 @@ function iniciarBloque(i) {
     '<label class="campo">Destino<input class="in" id="v-dest" placeholder="Sector o dirección"></label>' +
     '<label class="campo">Motivo<input class="in" id="v-mot" value="' + (b ? esc(b.unidad) : '') + '"></label>' +
     '<div class="fila"><label class="campo">Vehículo<select class="in" id="v-pat">' + ops + '</select></label>' +
-    '<label class="campo">Kilometraje de salida<input class="in" type="number" inputmode="numeric" id="v-km"></label></div>' +
+    '<label class="campo">Kilometraje de salida <small id="v-ult">último registrado: ' + miles(HOY.km[habitual || HOY.flota[0]]) + '</small><input class="in" type="number" inputmode="numeric" id="v-km"></label></div>' +
     '<div class="acciones"><button class="btn sec" onclick="cerrarModal()">Cancelar</button><button class="btn" id="v-ok">Iniciar</button></div>', function (m) {
+    m.querySelector('#v-pat').onchange = function () { m.querySelector('#v-ult').textContent = 'último registrado: ' + miles(HOY.km[this.value]); };
     m.querySelector('#v-ok').onclick = function () {
       var d = { unidad: b ? b.unidad : m.querySelector('#v-uni').value, destino: m.querySelector('#v-dest').value, motivo: m.querySelector('#v-mot').value,
         patente: m.querySelector('#v-pat').value, km: m.querySelector('#v-km').value };

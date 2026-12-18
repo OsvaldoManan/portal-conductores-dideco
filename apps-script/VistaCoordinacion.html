@@ -21,7 +21,7 @@ var GRUPOS = [
 var INFO = {};
 GRUPOS.forEach(function (g) { g[1].forEach(function (m) { INFO[m[0]] = { label: m[1], desc: m[2] }; }); });
 
-var MOD = 'inicio', SEMANA = null, MES = mesIso(), FILTRO_SOL = 'Pendiente', FILTRO_FLOTA = 'Todos', CHOFER_BIT = null, FILTRO_DOC = null;
+var MOD = 'inicio', SEMANA = null, VISTA_CAL = 'Semana', DIA = null, MES = mesIso(), FILTRO_SOL = 'Pendiente', FILTRO_FLOTA = 'Todos', CHOFER_BIT = null, FILTRO_DOC = null;
 var SOLICITUDES = [], FLOTA_CACHE = null, CONDUCTORES_CACHE = null, VIAJES_CACHE = null, MANT = null;
 var COLORES = ['#2C4A6B', '#5B4A7A', '#22583C', '#7A4E00', '#8A2C1F', '#3D5A4A', '#4A4F57', '#6B3A4A'];
 
@@ -145,24 +145,87 @@ function modInicio(p) {
       kpi('Salidas programadas hoy', d.hoyCal.length + d.salidasHoy.length, man.length + ' en la mañana y ' + tar.length + ' en la tarde' + (d.salidasHoy.length ? ', más ' + d.salidasHoy.length + (d.salidasHoy.length === 1 ? ' especial' : ' especiales') : ''), 'calendario') +
       kpi('Alertas de horas', c.alertasHoras, 'por topes, descanso o salidas extensas en las solicitudes en cola', 'horas') +
       kpi('Revisiones por confirmar', c.revisiones, 'vehículos operativos con fecha cumplida o próxima', 'flota', c.revisiones > 0) + '</div>';
-    function item(nombre, titulo, pie, etq, tarde) { return '<div class="item">' + circulo(nombre) + '<div><b>' + esc(titulo) + '</b><span>' + pie + '</span></div><span class="jor' + (tarde ? ' tarde' : '') + '">' + etq + '</span></div>'; }
-    var hoy = man.concat(tar).map(function (b) { return item(b.conductor, b.unidad, esc(corto(b.conductor)) + (b.patente ? ' · ' + esc(b.patente) : ''), b.bloque, b.bloque !== 'Mañana'); })
-      .concat(d.salidasHoy.map(function (s) { return item(s.conductor, s.unidad + ' · ' + s.destino, esc(corto(s.conductor)) + ' · ' + esc(s.patente) + ' · ' + esc(s.id), esc(hora(s.salida)) + '–' + esc(hora(s.regreso))); }))
-      .concat(d.enCurso.map(function (v) { return item(v.conductor, 'En ruta: ' + v.destino, esc(corto(v.conductor)) + ' · ' + esc(v.patente), 'desde ' + esc(hora(v.horaSalida))); }));
     var alertas = d.alertas.length ? d.alertas.slice(0, 8).map(function (a) {
       return '<div class="aviso-card"><div><span class="sev ' + a.nivel + '">' + (a.nivel === 'alta' ? 'Alta' : 'Media') + '</span><span>' + esc(a.texto) + '</span></div>' +
         '<button class="btn sec chico" style="align-self:flex-end" onclick="ir(\'' + a.modulo + '\')">Revisar en ' + esc(INFO[a.modulo] ? INFO[a.modulo].label : a.modulo) + '</button></div>';
     }).join('') + (d.alertas.length > 8 ? '<p class="nota">Y ' + (d.alertas.length - 8) + ' alertas más en cada sección.</p>' : '') : '<div class="alerta ok">Sin alertas. Flota, conductores y solicitudes al día.</div>';
-    pintar(p, '<div class="pila">' + kpis + '<div class="flujo">' +
-      seccion('Salidas de hoy según la calendarización', 'Jornada mañana y tarde', hoy.length ? '<div class="pila" style="gap:8px">' + hoy.join('') + '</div>' : '<p class="suave">Hoy no hay salidas calendarizadas.</p>') +
-      '<div class="pila">' + seccion('Alertas que requieren decisión', '', alertas) +
-      seccion('Próximos hitos automáticos', '', '<ol class="hitos">' + d.hitos.map(function (h) { return '<li><span>' + esc(h.cuando) + '</span><span>' + esc(h.texto) + '</span></li>'; }).join('') + '</ol>') + '</div>' +
+    pintar(p, '<div class="pila">' + kpis +
+      seccion('Vehículos hoy', 'Qué hace cada vehículo a cada hora. Los espacios vacíos están libres.', htmlLinea(d.linea), '<button class="btn sec chico" onclick="verDia(hoyIso())">Ver otros días</button>') + '<div class="flujo">' +
+      seccion('Alertas que requieren decisión', '', alertas) +
+      seccion('Próximos hitos automáticos', '', '<ol class="hitos">' + d.hitos.map(function (h) { return '<li><span>' + esc(h.cuando) + '</span><span>' + esc(h.texto) + '</span></li>'; }).join('') + '</ol>', '', 'angosto') +
       '</div><p class="nota">' + miles(c.kmMes) + ' km recorridos este mes · ' + c.enCurso + ' viajes en curso · ' + c.otAbiertas + ' órdenes de trabajo abiertas.</p></div>');
   }).catch(fallaEn(p));
 }
 function kpi(t, n, sub, m, mal) { return '<div class="kpi' + (mal ? ' mal' : '') + '" role="button" tabindex="0" onclick="ir(\'' + m + '\')"><span>' + t + '</span><b>' + n + '</b><span>' + sub + '</span></div>'; }
 
+// ----- Línea de tiempo: una fila por vehículo, las horas hacia el lado -----
+
+/** Reparte los elementos que se cruzan en carriles, para que ninguno tape a otro. */
+function carriles(items) {
+  var fines = [];
+  items.slice().sort(function (a, b) { return a.ini - b.ini || b.fin - a.fin; }).forEach(function (x) {
+    var k = 0;
+    while (k < fines.length && fines[k] > x.ini) k++;
+    fines[k] = x.fin; x.carril = k;
+  });
+  return Math.max(1, fines.length);
+}
+function hhmm(min) { return ('0' + Math.floor(min / 60)).slice(-2) + ':' + ('0' + min % 60).slice(-2); }
+
+function htmlLinea(d) {
+  var ah = new Date(), ahora = ah.getHours() * 60 + ah.getMinutes();
+  d.items.forEach(function (x) { if (x.fin === null) { x.enRuta = true; x.fin = Math.max(x.ini + 30, ahora); } });
+  var todos = d.items.concat(d.pendientes);
+  var ini = 8 * 60, fin = 18 * 60;
+  todos.forEach(function (x) { ini = Math.min(ini, Math.floor(x.ini / 60) * 60); fin = Math.max(fin, Math.ceil(x.fin / 60) * 60); });
+  function pos(m) { return ((m - ini) / (fin - ini) * 100).toFixed(3) + '%'; }
+  var enChoque = {};
+  d.choques.forEach(function (c) { c.claves.forEach(function (k) { enChoque[k] = true; }); });
+  var horas = '';
+  for (var h = ini; h <= fin; h += 60) horas += '<span style="left:' + pos(h) + '">' + (h / 60) + '</span>';
+  function fila(cab, items, clase) {
+    var n = carriles(items);
+    return '<div class="lt-fila ' + (clase || '') + '"><div class="lt-veh">' + cab + '</div><div class="lt-pista" style="min-height:' + (n * 50 + 8) + 'px;--horas:' + ((fin - ini) / 60) + '">' +
+      (items.length ? '' : '<em>Libre todo el día</em>') + items.map(function (x) {
+        var detalle = hhmm(x.ini) + (x.enRuta ? ', en ruta' : '–' + hhmm(x.fin)) + ' · ' + x.unidad + (x.destino ? ' · ' + x.destino : '') + (x.conductor ? ' · ' + x.conductor : '') + (enChoque[x.clave] ? ' · Choque de horario' : '');
+        var et = x.id ? 'button' : 'div';
+        return '<' + et + ' class="lt-item ' + x.tipo + (enChoque[x.clave] ? ' choque' : '') + '" title="' + esc(detalle) + '"' + (x.id ? ' aria-label="' + esc(detalle) + '" onclick="verSolicitud(\'' + esc(x.id) + '\')"' : '') +
+          ' style="left:' + pos(x.ini) + ';width:calc(' + ((x.fin - x.ini) / (fin - ini) * 100).toFixed(3) + '% - 3px);top:' + (x.carril * 50 + 4) + 'px;--c:' + (x.conductor ? colorDe(x.conductor) : '#C98A00') + '"><b>' +
+          esc((x.enRuta ? 'En ruta: ' : '') + (x.unidad || x.destino)) + '</b><span>' + esc(x.conductor ? corto(x.conductor) : x.destino) + (x.id ? ' · ' + esc(x.id) : '') + '</span></' + et + '>';
+      }).join('') + '</div></div>';
+  }
+  var linea = d.hoy && ahora >= ini && ahora <= fin ? '<div class="lt-ahora"><i style="left:' + pos(ahora) + '"><span>' + hhmm(ahora) + '</span></i></div>' : '';
+  var filas = d.vehiculos.map(function (v) {
+    return fila('<b>' + esc(v.patente) + '</b><span>' + esc(v.conductor ? corto(v.conductor) : v.tipo) + '</span>' + (v.bloqueado ? '<span class="etq mal">Documentos vencidos</span>' : ''),
+      d.items.filter(function (x) { return x.patente === v.patente; }));
+  });
+  var sinVeh = d.items.filter(function (x) { return !d.vehiculos.some(function (v) { return v.patente === x.patente; }); });
+  if (sinVeh.length) filas.unshift(fila('<b>Sin vehículo</b><span>Conductor sin habitual</span>', sinVeh));
+  if (d.pendientes.length) filas.unshift(fila('<b>Por asignar</b><span>' + d.pendientes.length + (d.pendientes.length === 1 ? ' pendiente' : ' pendientes') + '</span>', d.pendientes, 'porasignar'));
+  return (d.choques.length ? '<div>' + d.choques.map(function (c) { return '<div class="alerta alta"><span><b>Choque de horario.</b> ' + esc(c.texto) + '</span></div>'; }).join('') + '</div>' : '') +
+    (d.feriado ? '<div class="alerta media">Es feriado: no rige la calendarización y toda salida requiere permiso de circulación.</div>' : '') +
+    '<div class="lt" tabindex="0" role="region" aria-label="Línea de tiempo por vehículo"><div class="lt-int"><div class="lt-fila lt-horas"><div class="lt-veh"></div><div class="lt-pista">' + horas + '</div></div>' + filas.join('') + linea + '</div></div>' +
+    '<div class="lt-ley"><span><i class="bloque"></i>Calendarización</span><span><i class="salida"></i>Salida aprobada</span><span><i class="pendiente"></i>Por asignar</span><span><i class="viaje"></i>En ruta</span></div>' +
+    (d.fuera.length ? '<p class="nota">Fuera de servicio: ' + d.fuera.map(function (v) { return esc(v.patente) + ' (' + esc(String(v.estado).toLowerCase()) + ')'; }).join(', ') + '.</p>' : '');
+}
+
+function verDia(iso) { DIA = iso; VISTA_CAL = 'Día'; ir('calendario'); }
+function moverDia(n) { var m = /(\d+)-(\d+)-(\d+)/.exec(DIA || hoyIso()), f = new Date(+m[1], +m[2] - 1, +m[3] + n); verDia(f.getFullYear() + '-' + ('0' + (f.getMonth() + 1)).slice(-2) + '-' + ('0' + f.getDate()).slice(-2)); }
+function chipsVista() { return chips([['Semana', 'Semana'], ['Día', 'Día por vehículo']], VISTA_CAL, 'VISTA_CAL=$;recargar()'); }
+
+function modDia(p) {
+  DIA = DIA || hoyIso();
+  Promise.all([llamar('api_linea', DIA), cargarListas()]).then(function (r) {
+    var f = fechaCorta(DIA);
+    pintar(p, seccion(f.charAt(0).toUpperCase() + f.slice(1) + (r[0].hoy ? ', hoy' : ''), 'Una fila por vehículo. Los espacios vacíos están libres. Clic en una salida para revisarla.', htmlLinea(r[0]), chipsVista()) +
+      '<p class="nota">Los bloques de la calendarización se muestran en el vehículo habitual del conductor y en el horario de mañana o tarde definido en Automatización.</p>',
+      '<button class="btn sec" onclick="moverDia(-1)">← Anterior</button><button class="btn sec" onclick="verDia(hoyIso())">Hoy</button><button class="btn sec" onclick="moverDia(1)">Siguiente →</button>' +
+      '<input class="in" type="date" value="' + DIA + '" style="width:auto" aria-label="Ir a una fecha" onchange="if(this.value)verDia(this.value)">');
+  }).catch(fallaEn(p));
+}
+
 function modCalendario(p) {
+  if (VISTA_CAL === 'Día') return modDia(p);
   llamar('api_calendario', SEMANA || hoyIso()).then(function (d) {
     SEMANA = d.lunes;
     var hoy = hoyIso();
@@ -188,7 +251,7 @@ function modCalendario(p) {
       return html + '</div>';
     }).join('') + '</div>';
     var ini = d.dias[0].fecha, fin = d.dias[4].fecha;
-    pintar(p, seccion('Semana del ' + (+/(\d+)$/.exec(ini)[1]) + ' al ' + (+/(\d+)$/.exec(fin)[1]) + ' de ' + MESES[+fin.slice(5, 7) - 1], 'Programa atendido, conductor y vehículo habitual. Clic en un bloque para cambiarlo.', grilla, leyenda) +
+    pintar(p, seccion('Semana del ' + (+/(\d+)$/.exec(ini)[1]) + ' al ' + (+/(\d+)$/.exec(fin)[1]) + ' de ' + MESES[+fin.slice(5, 7) - 1], 'Programa atendido, conductor y vehículo habitual. Clic en un bloque para cambiarlo.', leyenda + grilla, chipsVista()) +
       '<p class="nota">El vehículo de cada bloque es el habitual del conductor. Ámbar: salida pendiente de aprobación. Azul: aprobada. Los lunes a las 08:00 cada conductor recibe su programa por correo (regla 10).</p>',
       '<button class="btn sec" onclick="moverSemana(-7)">← Anterior</button><button class="btn sec" onclick="SEMANA=null;recargar()">Esta semana</button><button class="btn sec" onclick="moverSemana(7)">Siguiente →</button>' +
       (esCoord() ? '<button class="btn sec" onclick="editarBloque()">Agregar bloque</button>' : ''));
@@ -260,7 +323,7 @@ function verSolicitud(id) {
       .concat(s.documentos ? [['Documentos', s.documentos]] : [])
       .map(function (f) { return '<tr><th style="width:150px;background:none;position:static">' + f[0] + '</th><td>' + (f[0] === 'Estado' ? f[1] : esc(f[1])) + '</td></tr>'; }).join('') + '</tbody></table>';
     var operativos = FLOTA_CACHE.filter(function (v) { return v.estado === 'Operativa'; });
-    var asignar = editable ? '<div class="fila"><label class="campo">Vehículo<select class="in" id="a-pat"><option value="">Seleccione…</option>' + operativos.map(function (v) {
+    var asignar = editable ? '<div id="a-sug" aria-live="polite"><p class="suave peq">Buscando la mejor combinación…</p></div><div class="fila"><label class="campo">Vehículo<select class="in" id="a-pat"><option value="">Seleccione…</option>' + operativos.map(function (v) {
       return '<option value="' + esc(v.patente) + '"' + (v.vencimientos.bloquea ? ' disabled' : '') + '>' + esc(v.patente) + ' · ' + esc(v.tipo) + ' · ' + esc(v.capacidad) + ' plazas' + (v.vencimientos.bloquea ? ' (documentos vencidos)' : '') + '</option>';
     }).join('') + '</select></label><label class="campo">Conductor<select class="in" id="a-con"><option value="">Seleccione…</option>' + CONDUCTORES_CACHE.filter(function (c) { return c.activo !== 'No'; }).map(function (c) {
       return '<option>' + esc(c.nombre) + '</option>';
@@ -286,6 +349,8 @@ function verSolicitud(id) {
         pat.onchange = function () { var hab = c0.filter(function (c) { return c.patenteHabitual === pat.value; })[0]; if (hab && !con.value) con.value = hab.nombre; revisar(); };
         con.onchange = revisar;
         revisar();
+        llamar('api_sugerencias', s.id).then(function (g) { pintarSugerencias(m.querySelector('#a-sug'), g, function (o) { pat.value = o.patente; con.value = o.conductor; revisar(); }); })
+          .catch(function () { m.querySelector('#a-sug').innerHTML = '<p class="suave peq">No se pudo calcular la sugerencia. Elija el vehículo y el conductor.</p>'; });
         m.querySelector('#a-aprobar').onclick = function () {
           conBoton(this, llamar('api_resolverSolicitud', s.id, { estado: 'Aprobada', patente: pat.value, conductor: con.value, vistoBueno: m.querySelector('#a-vb').checked })).then(function (r) {
             cerrarModal();
@@ -306,6 +371,23 @@ function verSolicitud(id) {
       if (canc) canc.onclick = function () { if (confirm('¿Cancelar la salida ' + s.id + '? Se avisará al conductor.')) conBoton(canc, llamar('api_cancelarSolicitud', s.id)).then(function () { cerrarModal(); recargar(); }); };
     });
   }).catch(fallo);
+}
+
+/** Tarjetas con las mejores combinaciones. usar(opcion) llena el vehículo y el conductor. */
+function pintarSugerencias(caja, g, usar) {
+  var desc = g.descartes.length ? '<details class="peq"><summary>Descartados (' + g.descartes.length + ')</summary><ul>' + g.descartes.map(function (x) { return '<li><b>' + esc(x.quien) + '</b>: ' + esc(x.motivo) + '</li>'; }).join('') + '</ul></details>' : '';
+  if (!g.opciones.length) { caja.innerHTML = '<div class="alerta alta">Ninguna combinación de vehículo y conductor sirve para esta salida. Revise los descartados, cambie el horario o divida el traslado.</div>' + desc; return; }
+  caja.innerHTML = '<h3>Combinaciones sugeridas</h3><div class="sug">' + g.opciones.map(function (o, i) {
+    return '<article' + (i ? '' : ' class="mejor"') + '>' + (i ? '' : '<span class="etq info">Mejor opción</span>') + '<b>' + esc(o.patente) + '</b><span>' + esc(corto(o.conductor)) + '</span><ul>' +
+      o.reparos.map(function (x) { return '<li class="rep">' + esc(x) + '</li>'; }).join('') + o.motivos.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') +
+      '</ul><button type="button" class="btn ' + (i ? 'sec ' : '') + 'chico" data-i="' + i + '">Usar esta</button></article>';
+  }).join('') + '</div>' + desc + '<p class="nota" style="margin-bottom:14px">No compara la clase de licencia con la que exige el vehículo: confírmela antes de aprobar.</p>';
+  caja.querySelectorAll('button[data-i]').forEach(function (b) {
+    b.onclick = function () {
+      usar(g.opciones[+b.dataset.i]);
+      caja.querySelectorAll('button[data-i]').forEach(function (x) { x.textContent = x === b ? 'Elegida ✓' : 'Usar esta'; });
+    };
+  });
 }
 
 // ================= FLOTA =================

@@ -59,6 +59,8 @@ var DESCRIPCION_UMBRALES = {
   jornadaInicio: 'Inicio de la jornada ordinaria (HH:MM)',
   jornadaFinLunJue: 'Término de la jornada ordinaria de lunes a jueves',
   jornadaFinVie: 'Término de la jornada ordinaria del viernes',
+  bloqueMananaHasta: 'Término del bloque de la mañana en la calendarización',
+  bloqueTardeDesde: 'Inicio del bloque de la tarde en la calendarización',
   nocturnaDesde: 'Inicio de horas extras nocturnas. Validar con Recursos Humanos',
   nocturnaHasta: 'Término de horas extras nocturnas',
   permisoDesde: 'Regla 2: regreso después de esta hora requiere permiso de circulación',

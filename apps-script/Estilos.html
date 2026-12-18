@@ -152,6 +152,39 @@ textarea.in{min-height:76px;resize:vertical}
 .bloque.finde{--c:var(--rojo);background:var(--rojo-claro);color:var(--rojo);cursor:default}
 .sin-prog{border:1px dashed #C3C6BF;border-radius:6px;padding:10px;font-size:12px;line-height:1.45;color:#474D54}
 
+/* Línea de tiempo por vehículo */
+.lt{overflow-x:auto;border:1px solid var(--linea);border-radius:10px;background:#fff}
+.lt-int{position:relative;min-width:860px}
+.lt-fila{display:grid;grid-template-columns:164px minmax(0,1fr);border-top:1px solid var(--linea2)}
+.lt-fila.lt-horas{border-top:0;background:#F7F7F4}
+.lt-veh{position:sticky;left:0;z-index:3;background:#fff;border-right:1px solid var(--linea);padding:9px 12px;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:2px;font-size:12px;color:var(--suave)}
+.lt-veh b{font-size:13.5px;color:var(--tinta);font-variant-numeric:tabular-nums} .lt-horas .lt-veh{background:#F7F7F4}
+.lt-pista{position:relative;margin-right:16px;background:repeating-linear-gradient(90deg,var(--linea2) 0 1px,transparent 1px calc(100%/var(--horas,10)))}
+.lt-horas .lt-pista{height:30px;background:none}
+.lt-horas .lt-pista span{position:absolute;top:7px;transform:translateX(-50%);font-size:11.5px;font-weight:600;color:var(--suave);font-variant-numeric:tabular-nums}
+.lt-horas .lt-pista span:first-child{transform:none}
+.lt-pista em{position:absolute;left:12px;top:50%;transform:translateY(-50%);font-style:normal;font-size:12.5px;color:var(--suave);background:#fff;padding:0 6px}
+.lt-item{position:absolute;height:46px;overflow:hidden;display:flex;flex-direction:column;justify-content:center;gap:1px;text-align:left;border:1px solid #E1E2DD;border-radius:6px;background:#fff;box-shadow:inset 4px 0 0 var(--c);padding:4px 8px 4px 12px;font-size:11.5px;line-height:1.3;color:var(--tinta2)}
+.lt-item b,.lt-item span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis} .lt-item b{font-size:12.5px;font-weight:600;color:var(--tinta)}
+button.lt-item{cursor:pointer} button.lt-item:hover{border-color:var(--azul)}
+.lt-item.salida{background:var(--azul-claro);border-color:#C5D2DF} .lt-item.pendiente{background:var(--ambar-claro);border:1px dashed #C98A00}
+.lt-item.viaje{background:var(--verde-claro);border-color:#B9D7C4} .lt-item.choque{border:2px solid var(--rojo)}
+.lt-fila.porasignar .lt-veh{background:#FFFBF1} .lt-fila.porasignar .lt-veh b{color:var(--ambar)}
+.lt-ahora{position:absolute;top:30px;bottom:0;left:164px;right:16px;pointer-events:none;z-index:2}
+.lt-ahora i{position:absolute;top:0;bottom:0;border-left:2px solid var(--rojo)}
+.lt-ahora span{position:absolute;top:-25px;left:-1px;transform:translateX(-50%);background:var(--rojo);color:#fff;font:700 11px 'Public Sans',sans-serif;border-radius:4px;padding:2px 6px}
+.lt-ley{display:flex;flex-wrap:wrap;gap:8px 18px;font-size:12.5px;color:var(--suave)} .lt-ley span{display:flex;align-items:center;gap:6px}
+.lt-ley i{width:18px;height:12px;border-radius:3px;border:1px solid #C3C6BF;background:#fff;padding:0;box-shadow:none;display:block}
+.lt-ley i.salida{background:var(--azul-claro)} .lt-ley i.pendiente{background:var(--ambar-claro);border:1px dashed #C98A00} .lt-ley i.viaje{background:var(--verde-claro)}
+
+/* Combinaciones sugeridas */
+.sug{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin-bottom:10px}
+.sug article{border:1px solid var(--linea);border-radius:10px;padding:12px;display:flex;flex-direction:column;align-items:flex-start;gap:3px;font-size:13px}
+.sug article.mejor{border-color:var(--azul);background:#FAFBFC} .sug article>b{font-size:16px;font-variant-numeric:tabular-nums}
+.sug ul{margin:6px 0 10px;padding-left:16px;font-size:12.5px;color:var(--tinta2);line-height:1.45} .sug li.rep{color:var(--ambar);font-weight:600}
+.sug .btn{margin-top:auto;width:100%}
+details.peq{margin-bottom:10px} details.peq summary{cursor:pointer;font-weight:600;color:var(--azul)} details.peq ul{margin:6px 0 0;padding-left:18px;color:var(--tinta2)}
+
 /* Modal y avisos */
 .velo{position:fixed;inset:0;background:rgba(29,33,37,.45);display:flex;align-items:flex-start;justify-content:center;padding:40px 16px;z-index:20;overflow:auto}
 .modal{background:#fff;border-radius:14px;max-width:680px;width:100%;padding:24px 28px;box-shadow:0 24px 60px rgba(0,0,0,.25)}
@@ -175,6 +208,13 @@ textarea.in{min-height:76px;resize:vertical}
 .marcas{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .marca-j{background:#fff;border:1px solid var(--linea);border-radius:var(--radio);padding:12px;text-align:center}
 .marca-j b{display:block;font-size:20px} .marca-j.hecha{background:var(--verde-claro);border-color:#B9D7C4}
+/* Botón principal del conductor */
+.paso{background:#fff;border:1px solid var(--linea);border-radius:14px;padding:18px;margin-bottom:16px}
+.paso>small{display:block;font-size:13px;font-weight:700;color:var(--suave)} .paso>h2{font-size:22px;line-height:1.2;margin:4px 0 6px;font-weight:700} .paso>p{font-size:15px;color:var(--tinta2);margin:0 0 14px}
+.btn-paso{display:block;width:100%;min-height:84px;border:0;border-radius:14px;background:var(--azul-osc);color:#fff;font-size:24px;font-weight:700;cursor:pointer}
+.btn-paso.llegar{background:var(--verde)} .btn-paso:active{transform:scale(.99)} .btn-paso:disabled{opacity:.5}
+.paso .otras{display:flex;gap:8px;margin-top:10px} .paso .otras .btn{flex:1;min-height:48px}
+.mas{margin-bottom:16px} .mas summary{cursor:pointer;font-weight:600;color:var(--azul);padding:12px 4px;font-size:15px} .mas .btn{width:100%;min-height:48px;margin-bottom:8px}
 .fotos{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .foto{border:1px dashed #C3C6BF;border-radius:var(--radio);padding:14px 8px;text-align:center;background:#fff;cursor:pointer;font-weight:600;color:var(--tinta2)}
 .foto.hecha{border-style:solid;background:var(--verde-claro);color:var(--verde)}
@@ -193,5 +233,6 @@ textarea.in{min-height:76px;resize:vertical}
   .r3,.r4{grid-template-columns:repeat(2,minmax(0,1fr))} .r2{grid-template-columns:1fr}
   .demanda{grid-template-columns:110px minmax(0,1fr) 26px} .hitos li{grid-template-columns:90px minmax(0,1fr)}
 }
+@media (max-width:600px){.lt-fila{grid-template-columns:104px minmax(0,1fr)} .lt-ahora{left:104px} .lt-veh{padding:8px} .lt-veh .etq{white-space:normal;border-radius:6px;line-height:1.25}}
 @media print{.lateral,.btn{display:none}.escritorio{display:block}}
 </style>

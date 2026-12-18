@@ -15,6 +15,8 @@ var UMBRALES_POR_DEFECTO = {
   jornadaInicio: '08:30',
   jornadaFinLunJue: '17:30',
   jornadaFinVie: '16:30',
+  bloqueMananaHasta: '13:00', // Fin del bloque de la mañana en la calendarización
+  bloqueTardeDesde: '14:00',  // Inicio del bloque de la tarde
   nocturnaDesde: '21:00',     // Validar con RR.HH.
   nocturnaHasta: '07:00',
   permisoDesde: '18:00',      // Regla 2: regreso después de esta hora
@@ -88,6 +90,9 @@ function reglasAlAprobar(sol, feriados, umbrales) {
   return reglas;
 }
 
+/** Asientos que ocupa una salida: pasajeros más funcionarios acompañantes, sin contar al conductor. */
+function asientos(sol) { return (+sol.pasajeros || 0) + (+sol.acompanantes || 0); }
+
 /**
  * Avisos al recibir una solicitud (reglas 8, 9, 14 y 15).
  * ctx: {hoy, capacidad, umbrales, horasConductor?, ultimoTerminoConductor?, vehiculoBloqueado?}
@@ -99,8 +104,8 @@ function avisosSolicitud(sol, ctx) {
   if (dias < u.anticipacionDias) {
     avisos.push({ codigo: 'anticipacion', regla: 14, texto: 'Pedida con menos de ' + (u.anticipacionDias * 24) + ' horas de anticipación. Requiere visto bueno del Director.' });
   }
-  if (ctx.capacidad !== null && ctx.capacidad !== undefined && ctx.capacidad !== '' && +sol.pasajeros > +ctx.capacidad) {
-    avisos.push({ codigo: 'capacidad', regla: 14, texto: sol.pasajeros + ' pasajeros en un vehículo de ' + ctx.capacidad + ' plazas.' });
+  if (ctx.capacidad !== null && ctx.capacidad !== undefined && ctx.capacidad !== '' && asientos(sol) > +ctx.capacidad) {
+    avisos.push({ codigo: 'capacidad', regla: 14, texto: asientos(sol) + ' personas (pasajeros y acompañantes) en un vehículo de ' + ctx.capacidad + ' plazas.' });
   }
   var duracionH = (aMinutos(sol.regreso) - aMinutos(sol.salida)) / 60;
   if (duracionH > u.salidaMaxH) {
@@ -193,4 +198,127 @@ function validarCierreViaje(kmSalida, kmLlegada) {
   if (+kmLlegada < +kmSalida) return 'El kilometraje de llegada (' + kmLlegada + ') no puede ser menor que el de salida (' + kmSalida + ').';
   if (+kmLlegada - +kmSalida > 1500) return 'El recorrido supera 1.500 km. Revise el kilometraje.';
   return null;
+}
+
+// ---------- Línea de tiempo, sugerencias y siguiente paso ----------
+
+/** Horario en minutos de un bloque de la calendarización (Mañana o Tarde). */
+function horarioBloque(bloque, fecha, umbrales) {
+  var u = conUmbrales(umbrales);
+  if (bloque === 'Mañana') return { ini: aMinutos(u.jornadaInicio), fin: aMinutos(u.bloqueMananaHasta) };
+  return { ini: aMinutos(u.bloqueTardeDesde), fin: aMinutos(fecha.getDay() === 5 ? u.jornadaFinVie : u.jornadaFinLunJue) };
+}
+
+function seCruzan(a, b) { return a.ini < b.fin && b.ini < a.fin; }
+
+/**
+ * Choques entre lo programado en un día: mismo vehículo o mismo conductor a la misma hora.
+ * items: [{clave, tipo: 'bloque'|'salida', patente, conductor, unidad, ini, fin, texto}]
+ * Una salida de la misma unidad que atiende el bloque no es un choque.
+ */
+function choquesDelDia(items) {
+  var r = [];
+  for (var i = 0; i < items.length; i++) {
+    for (var j = i + 1; j < items.length; j++) {
+      var a = items[i], b = items[j];
+      if (a.tipo === 'bloque' && b.tipo === 'bloque' || !seCruzan(a, b)) continue;
+      if (a.tipo !== b.tipo && a.unidad === b.unidad) continue;
+      var mismoC = a.conductor && a.conductor === b.conductor, mismoV = a.patente && a.patente === b.patente;
+      if (!mismoC && !mismoV) continue;
+      r.push({ claves: [a.clave, b.clave], texto: (mismoC ? a.conductor : a.patente) + ': ' + a.texto + ' coincide con ' + b.texto + ', de ' +
+        aHora(Math.max(a.ini, b.ini)) + ' a ' + aHora(Math.min(a.fin, b.fin)) + '.' });
+    }
+  }
+  return r;
+}
+
+/**
+ * Mejores combinaciones de vehículo y conductor para una solicitud.
+ * vehiculos: [{patente, tipo, capacidad, operativo, bloqueado, mantencion}]
+ * conductores: [{nombre, patenteHabitual, licenciaVencida, horas: {usadas, comprometidas, tope}, ultimoTermino}]
+ * ocupacion: items del mismo día, como en choquesDelDia
+ */
+function sugerirAsignacion(sol, vehiculos, conductores, ocupacion, umbrales) {
+  var u = conUmbrales(umbrales);
+  var tramo = { ini: aMinutos(sol.salida), fin: aMinutos(sol.regreso) };
+  var cruces = ocupacion.filter(function (o) { return seCruzan(o, tramo); });
+  var inicio = new Date(sol.fecha.getFullYear(), sol.fecha.getMonth(), sol.fecha.getDate(), 0, tramo.ini);
+  var descartes = [];
+  function salidaDe(campo, valor) { return cruces.filter(function (o) { return o.tipo === 'salida' && o[campo] === valor; })[0]; }
+
+  var vs = vehiculos.filter(function (v) {
+    if (!v.operativo) return false;
+    var s = salidaDe('patente', v.patente), motivo = '';
+    if (v.bloqueado) motivo = 'documentos vencidos a la fecha de la salida';
+    else if (v.capacidad !== null && asientos(sol) > v.capacidad) motivo = v.capacidad + ' plazas para ' + asientos(sol) + ' personas';
+    else if (s) motivo = 'ocupado en ' + s.texto;
+    if (motivo) descartes.push({ quien: v.patente, motivo: motivo });
+    return !motivo;
+  });
+  var cs = conductores.filter(function (c) {
+    var s = salidaDe('conductor', c.nombre), motivo = '';
+    if (c.licenciaVencida) motivo = 'licencia vencida a la fecha de la salida';
+    else if (s) motivo = 'ocupado en ' + s.texto;
+    if (motivo) descartes.push({ quien: c.nombre, motivo: motivo });
+    return !motivo;
+  });
+
+  var pares = [];
+  vs.forEach(function (v) {
+    cs.forEach(function (c) {
+      var p = 100, motivos = [], reparos = [];
+      if (c.patenteHabitual === v.patente) { p += 15; motivos.push('Es su vehículo habitual'); }
+      if (v.capacidad === null) { p -= 10; reparos.push('Capacidad del vehículo sin registrar'); }
+      else { p -= Math.min(20, v.capacidad - asientos(sol)); motivos.push(v.capacidad + ' plazas para ' + asientos(sol) + (asientos(sol) === 1 ? ' persona' : ' personas')); }
+      if (String(v.mantencion || '').indexOf('Vencida') === 0) { p -= 25; reparos.push('Mantención ' + v.mantencion.toLowerCase()); }
+
+      var ajenos = cruces.filter(function (o) { return o.tipo === 'bloque' && o.unidad !== sol.unidad && (o.conductor === c.nombre || o.patente === v.patente); });
+      var propio = cruces.some(function (o) { return o.tipo === 'bloque' && o.unidad === sol.unidad && o.conductor === c.nombre; });
+      ajenos.forEach(function (o) { p -= 30; reparos.push('Habría que mover ' + o.texto + (o.conductor === c.nombre ? '' : ', que usa este vehículo')); });
+      if (propio) { p += 20; motivos.push('Ya atiende a ' + sol.unidad + ' en ese bloque'); }
+      else if (!ajenos.length) motivos.push('Libre en ese horario');
+
+      var eh = estadoHoras(c.horas, u.topeAlerta);
+      if (eh === 'Por registrar') reparos.push('Tope de horas sin registrar');
+      else {
+        var av = ((+c.horas.usadas || 0) + (+c.horas.comprometidas || 0)) / +c.horas.tope;
+        p -= Math.min(20, av * 20);
+        if (eh === 'Supera el tope') { p -= 60; reparos.push('Supera su tope de horas extras'); }
+        else if (eh === 'Sobre el umbral') { p -= 25; reparos.push('Horas extras al ' + Math.round(av * 100) + ' % del tope'); }
+        else motivos.push('Horas extras al ' + Math.round(av * 100) + ' % del tope');
+      }
+      if (c.ultimoTermino) {
+        var d = Math.max(0, Math.round((inicio - c.ultimoTermino) / 360000) / 10);
+        // Un término el mismo día es parte de la misma jornada, no un descanso entre jornadas
+        if (isoFecha(c.ultimoTermino) !== isoFecha(sol.fecha) && d < u.descansoH) { p -= 50; reparos.push('Solo ' + String(d).replace('.', ',') + ' h de descanso previo'); }
+      }
+      pares.push({ patente: v.patente, tipo: v.tipo, conductor: c.nombre, puntaje: Math.round(p), motivos: motivos, reparos: reparos });
+    });
+  });
+  pares.sort(function (a, b) {
+    return b.puntaje - a.puntaje || (a.conductor < b.conductor ? -1 : a.conductor > b.conductor ? 1 : a.patente < b.patente ? -1 : 1);
+  });
+  // Hasta tres opciones, cada una con un conductor distinto
+  var vistos = {}, opciones = pares.filter(function (x) { if (vistos[x.conductor]) return false; vistos[x.conductor] = true; return true; }).slice(0, 3);
+  return { opciones: opciones, descartes: descartes };
+}
+
+/**
+ * Siguiente paso del conductor: lo que muestra el botón principal de su app.
+ * e: {ahora (minutos), jornada, enCurso, salidas (pendientes: {id, ini}), bloques (pendientes: {i, ini, fin}), finJornada}
+ */
+function siguientePaso(e) {
+  var j = e.jornada || {};
+  if (e.enCurso) return { accion: 'llegar' };
+  if (j.salida) return { accion: 'fin' };
+  if (!j.entrada) return { accion: 'entrada' };
+  if (j.inicioColacion && !j.finColacion) return { accion: 'finColacion' };
+  var salidas = (e.salidas || []).slice().sort(function (a, b) { return a.ini - b.ini; });
+  var bloques = (e.bloques || []).filter(function (b) { return b.fin > e.ahora; }).sort(function (a, b) { return a.ini - b.ini; });
+  var s = salidas[0], b = bloques[0];
+  if (!j.inicioColacion && e.ahora >= 780 && e.ahora < 900 && !(s && s.ini <= e.ahora + 30)) return { accion: 'inicioColacion' };
+  if (s && (!b || s.ini <= b.ini)) return { accion: 'salida', id: s.id };
+  if (b) return { accion: 'bloque', i: b.i };
+  if (e.ahora >= e.finJornada) return { accion: 'terminar' };
+  return { accion: 'otro' };
 }

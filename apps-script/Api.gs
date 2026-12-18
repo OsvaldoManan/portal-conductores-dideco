@@ -31,8 +31,9 @@ function _solParaLogica(s) {
     pasajeros: +s.pasajeros || 0, acompanantes: +s.acompanantes || 0 };
 }
 
-function _vencimientosVehiculo(v, u) {
-  return estadoVencimientos({ revision: fechaDe(v.revisionVence), soap: fechaDe(v.soapVence), permiso: fechaDe(v.permisoVence) }, _hoy(), u.vencimientoAvisoDias);
+/** Vencimientos a la fecha indicada (hoy si se omite). */
+function _vencimientosVehiculo(v, u, fecha) {
+  return estadoVencimientos({ revision: fechaDe(v.revisionVence), soap: fechaDe(v.soapVence), permiso: fechaDe(v.permisoVence) }, fecha || _hoy(), u.vencimientoAvisoDias);
 }
 
 function _mantencionVehiculo(v, u) {
@@ -66,12 +67,12 @@ function _horasConductor(nombre, mes, u, fer) {
   return r;
 }
 
-/** Fin de la última jornada o salida del conductor antes de un momento dado. */
+/** Fin de la última jornada o salida del conductor en los días anteriores a un momento dado (descanso entre jornadas). */
 function _ultimoTermino(nombre, antesDe, excluirId) {
   var ultimo = null;
   function considerar(fecha, hora) {
     var f = fechaDe(fecha), m = aMinutos(horaTexto(hora));
-    if (!f || isNaN(m)) return;
+    if (!f || isNaN(m) || isoFecha(f) === isoFecha(antesDe)) return;
     var t = new Date(f.getFullYear(), f.getMonth(), f.getDate(), 0, m);
     if (t <= antesDe && (!ultimo || t > ultimo)) ultimo = t;
   }
@@ -79,7 +80,7 @@ function _ultimoTermino(nombre, antesDe, excluirId) {
   leer('Solicitudes').forEach(function (s) {
     if (s.conductor === nombre && s.estado === 'Aprobada' && s.id !== excluirId) considerar(s.fecha, s.regreso);
   });
-  // Solo cuenta si fue el día anterior o el mismo día (descanso entre jornadas)
+  // Solo cuenta si fue el día anterior
   if (ultimo && (antesDe - ultimo) > 36 * 3600000) return null;
   return ultimo;
 }
@@ -203,7 +204,7 @@ function api_inicio() {
     alertas: alertas.sort(function (a, b) { return a.nivel === b.nivel ? 0 : a.nivel === 'alta' ? -1 : 1; }),
     cifras: { pendientes: pendientes.length, salidasHoy: salidasHoy.length, enCurso: enCurso.length, otAbiertas: ots.length, borradores: borradores.length, kmMes: kmMes,
       flota: flota.length, operativas: operativas.length, mantProgramar: mantProgramar, revisiones: revisiones, alertasHoras: _alertasHoras().alertas.length },
-    salidasHoy: salidasHoy, enCurso: enCurso, hoyCal: hoyCal, hitos: _hitos(hoy, fer, u)
+    salidasHoy: salidasHoy, enCurso: enCurso, hoyCal: hoyCal, linea: _linea(hoy), hitos: _hitos(hoy, fer, u)
   });
 }
 
@@ -273,6 +274,85 @@ function api_solicitudes() {
   }));
 }
 
+/** Horas del conductor en el mes de la salida, sumando las que esta exigiría (nocturnas si las tiene, o diurnas). */
+function _horasConSalida(conductor, sol, u, fer) {
+  var h = _horasConductor(conductor, { y: sol.fecha.getFullYear(), m: sol.fecha.getMonth() }, u, fer);
+  var extra = horasExtras({ fecha: sol.fecha, entrada: sol.salida, salida: sol.regreso, colacionMin: 0 }, u, fer);
+  return extra.nocturnasMin > 0
+    ? { usadas: h.nocturnasMin / 60, comprometidas: (h.compNocturnasMin + extra.nocturnasMin) / 60, tope: h.topeNocturnas }
+    : { usadas: h.diurnasMin / 60, comprometidas: (h.compDiurnasMin + extra.diurnasMin) / 60, tope: h.topeDiurnas };
+}
+
+/** Lo programado en un día: bloques de la calendarización y salidas aprobadas, con su horario en minutos. */
+function _ocupacionDia(fecha, u, fer) {
+  var iso = isoFecha(fecha), items = [], habitual = {};
+  leer('Conductores').forEach(function (c) { habitual[c.nombre] = c.patenteHabitual; });
+  var dia = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'][fecha.getDay()];
+  if (fer.indexOf(iso) < 0) leer('Calendarizacion').forEach(function (c, i) {
+    if (c.dia !== dia) return;
+    var h = horarioBloque(c.bloque, fecha, u);
+    items.push({ clave: 'B' + i, tipo: 'bloque', patente: habitual[c.conductor] || '', conductor: c.conductor, unidad: c.unidad, ini: h.ini, fin: h.fin,
+      texto: c.unidad + ' (' + String(c.bloque).toLowerCase() + ')' });
+  });
+  leer('Solicitudes').forEach(function (s) {
+    if ((s.estado !== 'Aprobada' && s.estado !== 'Realizada') || isoFecha(fechaDe(s.fecha)) !== iso) return;
+    items.push({ clave: s.id, tipo: 'salida', patente: s.patente, conductor: s.conductor, unidad: s.unidad, ini: aMinutos(horaTexto(s.salida)), fin: aMinutos(horaTexto(s.regreso)),
+      texto: 'la salida ' + s.id, id: s.id, destino: s.destino, estado: s.estado });
+  });
+  return items;
+}
+
+/** Línea de tiempo de un día: una fila por vehículo operativo, pendientes sin asignar y choques. */
+function _linea(fecha) {
+  var u = umbrales(), fer = feriados(), iso = isoFecha(fecha);
+  var items = _ocupacionDia(fecha, u, fer);
+  var choques = choquesDelDia(items);
+  leer('Viajes').forEach(function (v) {
+    if (v.estado !== 'En curso' || isoFecha(fechaDe(v.fecha)) !== iso) return;
+    items.push({ clave: v.id, tipo: 'viaje', patente: v.patente, conductor: v.conductor, unidad: v.unidad, destino: v.destino, ini: aMinutos(horaTexto(v.horaSalida)), fin: null, texto: 'En ruta' });
+  });
+  var pendientes = leer('Solicitudes').filter(function (s) { return s.estado === 'Pendiente' && isoFecha(fechaDe(s.fecha)) === iso; }).map(function (s) {
+    return { clave: s.id, tipo: 'pendiente', id: s.id, patente: '', conductor: '', unidad: s.unidad, destino: s.destino, ini: aMinutos(horaTexto(s.salida)), fin: aMinutos(horaTexto(s.regreso)), texto: s.id };
+  });
+  var habitual = {};
+  leer('Conductores').forEach(function (c) { if (c.activo !== 'No' && c.patenteHabitual) habitual[c.patenteHabitual] = c.nombre; });
+  var usadas = {};
+  items.forEach(function (i) { usadas[i.patente] = true; });
+  var flota = leer('Flota').filter(function (v) { return v.estado !== 'De baja'; });
+  return {
+    fecha: iso, hoy: iso === isoFecha(_hoy()), feriado: fer.indexOf(iso) >= 0, items: items, pendientes: pendientes, choques: choques,
+    vehiculos: flota.filter(function (v) { return v.estado === 'Operativa' || usadas[v.patente]; })
+      .map(function (v) { return { patente: v.patente, tipo: v.tipo, conductor: habitual[v.patente] || '', bloqueado: _vencimientosVehiculo(v, u, fecha).bloquea }; }),
+    fuera: flota.filter(function (v) { return v.estado !== 'Operativa' && !usadas[v.patente]; }).map(function (v) { return { patente: v.patente, estado: v.estado }; })
+  };
+}
+
+function api_linea(fechaIso) {
+  exigir(LECTURA);
+  return paraCliente(_linea(fechaDe(fechaIso) || _hoy()));
+}
+
+/** Mejores combinaciones de vehículo y conductor para una solicitud pendiente, con sus razones. */
+function api_sugerencias(id) {
+  exigir(LECTURA);
+  var s = buscar('Solicitudes', 'id', id);
+  if (!s) throw new Error('No existe la solicitud ' + id + '.');
+  var u = umbrales(), fer = feriados(), sol = _solParaLogica(s);
+  sol.unidad = s.unidad;
+  var inicio = new Date(sol.fecha.getFullYear(), sol.fecha.getMonth(), sol.fecha.getDate(), 0, aMinutos(sol.salida));
+  var vehiculos = leer('Flota').map(function (v) {
+    return { patente: v.patente, tipo: v.tipo, capacidad: v.capacidad === '' ? null : +v.capacidad, operativo: v.estado === 'Operativa',
+      bloqueado: _vencimientosVehiculo(v, u, sol.fecha).bloquea, mantencion: _mantencionVehiculo(v, u).estado };
+  });
+  var conductores = leer('Conductores').filter(function (c) { return c.activo !== 'No'; }).map(function (c) {
+    var lic = fechaDe(c.licenciaVence);
+    return { nombre: c.nombre, patenteHabitual: c.patenteHabitual, licenciaVencida: !!lic && lic < sol.fecha,
+      horas: _horasConSalida(c.nombre, sol, u, fer), ultimoTermino: _ultimoTermino(c.nombre, inicio, id) };
+  });
+  var ocupacion = _ocupacionDia(sol.fecha, u, fer).filter(function (o) { return o.id !== id; });
+  return paraCliente(sugerirAsignacion(sol, vehiculos, conductores, ocupacion, u));
+}
+
 /** Avisos al asignar un vehículo y conductor a una solicitud (reglas 8, 9, 14, 15). */
 function api_avisosAsignacion(id, patente, conductor) {
   exigir(LECTURA);
@@ -284,12 +364,7 @@ function api_avisosAsignacion(id, patente, conductor) {
   var ctx = { hoy: fechaDe(s.recibida) || _hoy(), umbrales: u, capacidad: v ? (v.capacidad === '' ? null : +v.capacidad) : null };
   if (v) ctx.vehiculoBloqueado = _vencimientosVehiculo(v, u).bloquea;
   if (conductor) {
-    var h = _horasConductor(conductor, { y: sol.fecha.getFullYear(), m: sol.fecha.getMonth() }, u, fer);
-    var extra = horasExtras({ fecha: sol.fecha, entrada: sol.salida, salida: sol.regreso, colacionMin: 0 }, u, fer);
-    var nocturna = extra.nocturnasMin > 0;
-    ctx.horasConductor = nocturna
-      ? { usadas: h.nocturnasMin / 60, comprometidas: (h.compNocturnasMin + extra.nocturnasMin) / 60, tope: h.topeNocturnas }
-      : { usadas: h.diurnasMin / 60, comprometidas: (h.compDiurnasMin + extra.diurnasMin) / 60, tope: h.topeDiurnas };
+    ctx.horasConductor = _horasConSalida(conductor, sol, u, fer);
     var inicio = new Date(sol.fecha.getFullYear(), sol.fecha.getMonth(), sol.fecha.getDate(), 0, aMinutos(sol.salida));
     ctx.ultimoTerminoConductor = _ultimoTermino(conductor, inicio, id);
   }
@@ -623,7 +698,7 @@ function api_config() {
 function api_guardarUmbral(clave, valor) {
   exigir(COORD);
   if (typeof UMBRALES_POR_DEFECTO[clave] === 'number' && isNaN(+String(valor).replace(',', '.'))) throw new Error('Ingrese un número.');
-  if (/^(jornada|nocturna|permiso|viernes)/.test(clave) && isNaN(aMinutos(valor))) throw new Error('Ingrese una hora HH:MM.');
+  if (/^(jornada|nocturna|permiso|viernes|bloque)/.test(clave) && isNaN(aMinutos(valor))) throw new Error('Ingrese una hora HH:MM.');
   var v = typeof UMBRALES_POR_DEFECTO[clave] === 'number' ? String(valor).replace(',', '.') : String(valor);
   if (buscar('Umbrales', 'clave', clave)) actualizar('Umbrales', 'clave', clave, { valor: v });
   else agregar('Umbrales', { clave: clave, valor: v, descripcion: DESCRIPCION_UMBRALES[clave] || '' });
@@ -674,11 +749,23 @@ function api_hoy() {
   var v = buscar('Flota', 'patente', c.patenteHabitual);
   var lunes = new Date(hoy); lunes.setDate(lunes.getDate() - ((lunes.getDay() + 6) % 7));
   var fotos = leer('Fotos').filter(function (f) { return f.patente === c.patenteHabitual && fechaDe(f.fecha) >= lunes; }).map(function (f) { return f.angulo; });
+  var bloques = esFeriado ? [] : leer('Calendarizacion').filter(function (b) { return b.conductor === c.nombre && b.dia === nombres[hoy.getDay()]; });
+  salidas.forEach(function (s) { s.hecha = hechosHoy.some(function (h) { return h.idSolicitud === s.id; }); });
+  var u = umbrales(), km = {};
+  leer('Flota').forEach(function (x) { km[x.patente] = x.kmActual; });
+  var paso = siguientePaso({
+    ahora: aMinutos(Utilities.formatDate(new Date(), ZONA, 'HH:mm')), jornada: jornada, enCurso: enCurso,
+    finJornada: aMinutos(hoy.getDay() === 5 ? u.jornadaFinVie : u.jornadaFinLunJue),
+    salidas: salidas.filter(function (s) { return !s.hecha; }).map(function (s) { return { id: s.id, ini: aMinutos(horaTexto(s.salida)) }; }),
+    // Un bloque cuenta como atendido cuando ya hubo un viaje de esa unidad en su horario
+    bloques: bloques.map(function (b, i) { var h = horarioBloque(b.bloque, hoy, u); return { i: i, ini: h.ini, fin: h.fin, unidad: b.unidad }; })
+      .filter(function (b) { return !hechosHoy.some(function (v) { var m = aMinutos(horaTexto(v.horaSalida)); return v.unidad === b.unidad && m >= b.ini - 60 && m < b.fin; }); })
+  });
   return paraCliente({
+    paso: paso, km: km,
     conductor: { nombre: c.nombre, patenteHabitual: c.patenteHabitual },
     fecha: fechaLarga(hoy),
-    bloques: esFeriado ? [] : leer('Calendarizacion').filter(function (b) { return b.conductor === c.nombre && b.dia === nombres[hoy.getDay()]; }),
-    salidas: salidas.map(function (s) { s.hecha = hechosHoy.some(function (h) { return h.idSolicitud === s.id; }); return s; }),
+    bloques: bloques, salidas: salidas,
     proximas: proximas,
     enCurso: enCurso, hechosHoy: hechosHoy, jornada: jornada,
     vehiculo: v ? { patente: v.patente, tipo: v.tipo, kmActual: v.kmActual, fotosSemana: fotos } : null,
