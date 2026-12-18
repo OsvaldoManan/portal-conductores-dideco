@@ -143,6 +143,19 @@ igual('paso: sin nada pendiente', paso('10:00', {}), { accion: 'otro' });
 igual('paso: terminar jornada', paso('17:31', {}), { accion: 'terminar' });
 igual('paso: jornada cerrada', paso('18:00', { jornada: { entrada: '08:30', salida: '17:40' } }), { accion: 'fin' });
 
+// Ficha del conductor
+igual('rut con puntos', limpiarRut('12.345.678-5'), '12345678-5');
+igual('rut con k', limpiarRut('1.000.005-k'), '1000005-K');
+igual('rut dígito errado', limpiarRut('12.345.678-9'), null);
+igual('rut incompleto', limpiarRut('123'), null);
+igual('teléfono con +56', limpiarTelefono('+56 9 1234 5678'), '912345678');
+igual('teléfono corto', limpiarTelefono('1234 5678'), null);
+igual('edad antes del cumpleaños', edadEn(d(1980,12,20), d(2026,12,19)), 45);
+igual('edad el día del cumpleaños', edadEn(d(1980,12,20), d(2026,12,20)), 46);
+igual('cumpleaños hoy', diasParaCumple(d(1980,12,20), d(2026,12,20)), 0);
+igual('cumpleaños cruza el año', diasParaCumple(d(1980,1,2), d(2026,12,30)), 3);
+igual('nacido el 29 de febrero', diasParaCumple(d(1984,2,29), d(2027,2,27)), 2);
+
 // Utilidades
 igual('aMinutos', aMinutos('08:30'), 510);
 igual('aHora', aHora(1261), '21:01');

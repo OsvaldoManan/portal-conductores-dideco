@@ -63,8 +63,8 @@ var Utilities = {
       return { yyyy: d.getFullYear(), MM: p(d.getMonth() + 1), dd: p(d.getDate()), HH: p(d.getHours()), mm: p(d.getMinutes()) }[t];
     });
   },
-  base64Decode: function () { return []; },
-  newBlob: function () { return {}; }
+  base64Decode: function (t) { return t; }, base64Encode: function (t) { return t; }, // en el simulador los bytes son el mismo texto
+  newBlob: function (b) { return { getBytes: function () { return b; } }; }
 };
 
 var _idSim = 0;
@@ -76,15 +76,24 @@ function _archivoSim(nombre) {
 function _iter(lista) { var i = 0; return { hasNext: function () { return i < lista.length; }, next: function () { return lista[i++]; } }; }
 function _carpetaSim(nombre) {
   return { getId: function () { return 'carpeta-' + nombre; }, getUrl: function () { return 'https://drive.google.com/'; }, getFoldersByName: function () { return _iter([]); },
-    createFolder: function (n) { return _carpetaSim(n); }, getFilesByName: function () { return _iter([]); }, createFile: function (b) { return _archivoSim('foto'); } };
+    createFolder: function (n) { return _carpetaSim(n); }, getFilesByName: function () { return _iter([]); }, createFile: function (b) { var a = _archivoSim('foto'); _BLOBS[a.getId()] = b; return a; } };
 }
-var DriveApp = { getFileById: function (id) { return _archivoSim(id); }, getFolderById: function (id) { return _carpetaSim(id); }, getRootFolder: function () { return _carpetaSim('Raíz'); } };
+var _BLOBS = {};
+var DriveApp = { getFileById: function (id) { var a = _archivoSim(id); a.getBlob = function () { return _BLOBS[id]; }; a.setTrashed = function () { delete _BLOBS[id]; }; return a; }, getFolderById: function (id) { return _carpetaSim(id); }, getRootFolder: function () { return _carpetaSim('Raíz'); } };
 var DocumentApp = {
   openById: function () { return { getBody: function () { return { replaceText: function () {}, findText: function () { return null; } }; }, saveAndClose: function () {} }; },
   ElementType: {}, Attribute: {}, HorizontalAlignment: {}, VerticalAlignment: {}
 };
 var MailApp = { sendEmail: function (o) { SIM.correos.push(o); console.log('[correo] a ' + o.to + ': ' + o.subject); } };
 var ScriptApp = { getProjectTriggers: function () { return []; }, getService: function () { return { getUrl: function () { return ''; } }; } };
+
+/** Dibujo que hace de documento: no imita un carnet real. */
+function _credencialSim(tipo) {
+  var c = document.createElement('canvas'), x = c.getContext('2d');
+  c.width = 640; c.height = 400; x.fillStyle = '#E8EDF3'; x.fillRect(0, 0, 640, 400); x.fillStyle = '#2C4A6B'; x.textAlign = 'center';
+  x.font = '700 34px sans-serif'; x.fillText(tipo, 320, 190); x.font = '22px sans-serif'; x.fillText('Imagen de ejemplo', 320, 235);
+  return c.toDataURL('image/png').split(',')[1];
+}
 
 /** Instala la planilla en memoria con los datos reales de la hoja maestra y agrega datos de demostración. */
 function instalarSimulado() {
@@ -93,11 +102,23 @@ function instalarSimulado() {
   _cache = {};
   _sembrar();
   SIM.props.PLANTILLAS = JSON.stringify({ salida: 'p1', permiso: 'p2', cometido: 'p3', bitacora: 'p4', memo_bitacoras: 'p5', memo_horas: 'p6', memo_tag: 'p7' });
-  SIM.props.CARPETA_DOCUMENTOS = 'docs'; SIM.props.CARPETA_FOTOS = 'fotos';
+  SIM.props.CARPETA_DOCUMENTOS = 'docs'; SIM.props.CARPETA_FOTOS = 'fotos'; SIM.props.CARPETA = 'raiz';
   _cache = {};
   // Datos de demostración (no reales)
   var correos = { 'Juan Pérez González': 'juan.perez', 'Pedro Muñoz Silva': 'pedro.munoz', 'Carlos Díaz Morales': 'carlos.diaz', 'Jorge Rojas Fuentes': 'jorge.rojas', 'Mario Araya Castro': 'mario.araya' };
   for (var n in correos) actualizar('Conductores', 'nombre', n, { correo: correos[n] + '@munirengo.cl', topeDiurnas: 40, topeNocturnas: 20 });
+  // Fichas inventadas. La última queda vacía para mostrar cómo se ve una por completar
+  var h0 = new Date(), pix = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+  Object.keys(correos).slice(0, 4).forEach(function (n, i) {
+    var r = String(i + 1), nac = new Date(1968 + i * 6, h0.getMonth() + i * 3, h0.getDate() + (i ? i : 4));
+    agregar('Fichas', { conductor: n, rut: r + r + r + r + r + r + r + r + '-' + r, telefono: '90000000' + r, nacimiento: nac, emergenciaNombre: 'Contacto de ejemplo', emergenciaParentesco: ['Cónyuge', 'Hija', 'Hermano', 'Madre'][i], emergenciaTelefono: '90000001' + r, hojaVidaFecha: i < 3 ? new Date(h0.getFullYear(), h0.getMonth(), h0.getDate() - 20 - i) : '' });
+    actualizar('Conductores', 'nombre', n, { claseLicencia: ['B', 'A2, B', 'B', 'B, D'][i], licenciaVence: new Date(h0.getFullYear() + 1 + i, 4, 12) });
+    TIPOS_ARCHIVO.forEach(function (t, k) {
+      if (i === 3 && k > 2) return;
+      var a = _archivoSim(t); _BLOBS[a.getId()] = Utilities.newBlob(typeof _credencialSim === 'function' ? _credencialSim(t) : pix);
+      agregar('Archivos_conductor', { conductor: n, tipo: t, fecha: new Date(h0.getFullYear(), h0.getMonth(), h0.getDate() - 12), formato: 'image/png', archivoId: a.getId(), subidoPor: SIM.usuario });
+    });
+  });
   agregar('Usuarios', { correo: 'director.dideco@munirengo.cl', nombre: 'Director DIDECO', perfil: 'Dirección', unidad: 'DIDECO' });
   var hoy = soloFecha(new Date());
   function dia(n) { return new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate() + n); }
