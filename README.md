@@ -1,0 +1,24 @@
+# Portal de Conductores DIDECO · Municipalidad de Rengo
+
+Plataforma para coordinar la flota y los conductores de la Dirección de Desarrollo Comunitario (DIDECO). Funciona sobre Google Workspace: Google Sheets como base de datos, Apps Script y documentos de Google.
+
+**Demostración:** abra `index.html` publicado en GitHub Pages. Usa datos de ejemplo y corre entera en el navegador, sin conectarse a Google. Con el selector de arriba a la derecha puede ver el portal como Coordinación, Dirección, Conductor o Solicitante.
+
+## Qué hace
+
+- **Operación:** inicio con alertas e hitos, calendarización semanal por programa y conductor, y requerimientos de salida con revisión automática.
+- **Flota:** ficha de vehículos con vencimientos, plan de mantención y órdenes de trabajo, y bitácoras.
+- **Personas:** conductores, alertas de horas y horas extras diurnas y nocturnas.
+- **Documentos:** redacta como borrador en Google Docs la solicitud de salida, el permiso de circulación, el cometido, la bitácora y los memorándums mensuales a DAF. Aplica 15 reglas de automatización.
+- **App del conductor:** registra la jornada, los viajes, el kilometraje y las fotos del vehículo desde el celular.
+
+## Estructura
+
+| Carpeta | Contenido |
+|---|---|
+| `apps-script/` | Código que se instala en Apps Script, más el manifiesto `appsscript.json` |
+| `tests/` | Pruebas de la lógica (`correr.sh`) y simulador de los servicios de Google para la demostración |
+| `docs/` | Diseño y plan de la plataforma |
+| `INSTALAR.md` | Instalación paso a paso en la cuenta institucional |
+
+Los nombres de personas de esta copia son de ejemplo. Los datos reales se cargan en la planilla al instalar.
