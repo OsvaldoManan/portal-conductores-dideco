@@ -25,4 +25,4 @@ Plataforma para coordinar la flota y los conductores de la Dirección de Desarro
 | `docs/` | Diseño y plan de la plataforma |
 | `INSTALAR.md` | Instalación paso a paso en la cuenta institucional |
 
-Los nombres de personas de esta copia son de ejemplo. Los datos reales se cargan en la planilla al instalar.
+Los nombres de personas y las patentes de esta copia son de ejemplo. Los datos reales se cargan en la planilla al instalar.
