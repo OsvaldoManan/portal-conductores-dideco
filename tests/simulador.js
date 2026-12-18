@@ -126,6 +126,7 @@ function instalarSimulado() {
     var a = _archivoSim(t); _BLOBS[a.getId()] = Utilities.newBlob(typeof _credencialSim === 'function' ? _credencialSim(t) : pix);
     agregar('Archivos_enviados', { conductor: 'Mario Araya Castro', tipo: t, fecha: h0, formato: 'image/png', archivoId: a.getId(), subidoPor: 'mario.araya@munirengo.cl' });
   });
+  leer('Flota').forEach(function (v) { actualizar('Flota', 'patente', v.patente, { licenciaRequerida: { 'Minibús': 'A3', 'Camión': 'A4' }[v.tipo] || 'B' }); });
   agregar('Usuarios', { correo: 'director.dideco@munirengo.cl', nombre: 'Director DIDECO', perfil: 'Dirección', unidad: 'DIDECO' });
   var hoy = soloFecha(new Date());
   function dia(n) { return new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate() + n); }

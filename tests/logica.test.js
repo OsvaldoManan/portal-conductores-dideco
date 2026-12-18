@@ -91,8 +91,8 @@ igual('misma unidad no choca', choquesDelDia([bA, it('s1', 'salida', 'V1', 'Ana'
 igual('horarios contiguos no chocan', choquesDelDia([bA, it('s1', 'salida', 'V1', 'Ana', 'OLN', '13:00', '15:00')]), []);
 
 // Sugerencia de vehículo y conductor
-function veh(p, cap, x) { var v = { patente: p, tipo: 'Camioneta', capacidad: cap, operativo: true, bloqueado: false, mantencion: 'Al día' }; for (var k in (x || {})) v[k] = x[k]; return v; }
-function cond(n, hab, x) { var c = { nombre: n, patenteHabitual: hab, licenciaVencida: false, horas: { usadas: 4, comprometidas: 0, tope: 40 }, ultimoTermino: null }; for (var k in (x || {})) c[k] = x[k]; return c; }
+function veh(p, cap, x) { var v = { patente: p, tipo: 'Camioneta', capacidad: cap, operativo: true, bloqueado: false, mantencion: 'Al día', aceptadas: 'B' }; for (var k in (x || {})) v[k] = x[k]; return v; }
+function cond(n, hab, x) { var c = { nombre: n, patenteHabitual: hab, clases: 'B', vence: new Date(2030, 0, 1), horas: { usadas: 4, comprometidas: 0, tope: 40 }, ultimoTermino: null }; for (var k in (x || {})) c[k] = x[k]; return c; }
 function pedido(s, r, pax, uni) { var x = sol(d(2026,12,17), s, r); x.pasajeros = pax; x.unidad = uni || 'OLN'; return x; }
 function pares(r) { return r.opciones.map(function (o) { return o.conductor + '/' + o.patente; }); }
 var V = [veh('V1', 4), veh('V2', 4)], C = [cond('Ana', 'V1'), cond('Luis', 'V2')];
@@ -106,10 +106,31 @@ igual('sin vehículo con capacidad', sugerirAsignacion(pedido('09:00', '11:00', 
 var conAc = pedido('09:00', '11:00', 3); conAc.acompanantes = 2;
 igual('sugerencia cuenta acompañantes', pares(sugerirAsignacion(conAc, [veh('V1', 4), veh('V3', 9)], [C[0]], [], U)), ['Ana/V3']);
 igual('descarta bloqueado y fuera de servicio', pares(sugerirAsignacion(pedido('09:00', '11:00', 2), [veh('V1', 4, { bloqueado: true }), veh('V2', 4, { operativo: false })], C, [], U)), []);
-igual('licencia vencida', pares(sugerirAsignacion(pedido('09:00', '11:00', 2), V, [cond('Ana', 'V1', { licenciaVencida: true }), C[1]], [], U)), ['Luis/V2']);
+igual('licencia vencida', pares(sugerirAsignacion(pedido('09:00', '11:00', 2), V, [cond('Ana', 'V1', { vence: d(2026,12,16) }), C[1]], [], U)), ['Luis/V2']);
 igual('relega a quien supera el tope', pares(sugerirAsignacion(pedido('09:00', '11:00', 2), V, [cond('Ana', 'V1', { horas: { usadas: 41, comprometidas: 0, tope: 40 } }), C[1]], [], U))[0], 'Luis/V2');
 igual('relega descanso corto', sugerirAsignacion(pedido('07:00', '11:00', 2), V, [cond('Ana', 'V1', { ultimoTermino: new Date(2026, 11, 16, 23, 0) }), C[1]], [], U).opciones[1].reparos, ['Solo 8 h de descanso previo']);
 igual('capacidad sin registrar es reparo', sugerirAsignacion(pedido('09:00', '11:00', 2), [veh('V1', null)], [C[0]], [], U).opciones[0].reparos, ['Capacidad del vehículo sin registrar']);
+
+// Licencia según vehículo
+function lic(clases, aceptadas, vence) { var x = revisarLicencia({ nombre: 'Ana', clases: clases, vence: vence === undefined ? d(2030,1,1) : vence }, { patente: 'V1', aceptadas: aceptadas }, d(2026,12,17)); return x ? (x.bloquea ? 'impide' : 'avisa') : null; }
+igual('licencia B en vehículo B', lic('B', 'B'), null);
+igual('profesional sirve para clase B', lic('A4', 'B'), null);
+igual('B no sirve para A2', lic('B', 'A2'), 'impide');
+igual('A3 cubre A2', lic('A3', 'A2'), null);
+igual('A2 no cubre A3', lic('A2, B', 'A3'), 'impide');
+igual('A5 cubre A4', lic('A5', 'A4'), null);
+igual('A3 no sirve para carga', lic('A3', 'A4'), 'impide');
+igual('D no sirve para B', lic('D', 'B'), 'impide');
+igual('basta una de las aceptadas', lic('A2', 'A2, A3'), null);
+igual('vehículo sin dato avisa', lic('B', 'Por registrar'), 'avisa');
+igual('conductor sin dato avisa', lic('', 'B'), 'avisa');
+igual('sin vencimiento avisa', lic('B', 'B', null), 'avisa');
+igual('vence ese mismo día', lic('B', 'B', d(2026,12,17)), null);
+igual('vencida el día antes', lic('B', 'B', d(2026,12,16)), 'impide');
+igual('vencida aunque falte el dato del vehículo', lic('B', '', d(2026,12,16)), 'impide');
+var sl = sugerirAsignacion(pedido('09:00', '11:00', 2), [veh('V1', 4, { aceptadas: 'A2' })], [C[0], cond('Eva', 'V9', { clases: 'A3' })], [], U);
+igual('sugiere solo con licencia adecuada', pares(sl), ['Eva/V1']);
+igual('explica el descarte por licencia', sl.descartes.map(function (x) { return x.quien; }), ['V1 con Ana']);
 
 // Ausencias
 var AU = [{ id: 'A-001', conductor: 'Ana', desde: d(2026,12,17), hasta: d(2026,12,18), jornada: 'Todo el día' }, { id: 'A-002', conductor: 'Luis', desde: d(2026,12,17), hasta: d(2026,12,17), jornada: 'Mañana' }];
