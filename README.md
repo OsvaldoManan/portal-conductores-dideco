@@ -4,7 +4,9 @@ Plataforma para coordinar la flota y los conductores de la Dirección de Desarro
 
 **Entrar al portal:** https://osvaldomanan.github.io/portal-conductores-dideco/ (pide correo y clave, y después la cuenta de Google).
 
-**Demostración:** https://osvaldomanan.github.io/portal-conductores-dideco/demo.html. Usa datos de ejemplo y corre entera en el navegador, sin conectarse a Google. Con el selector de arriba a la derecha puede ver el portal como Coordinación, Dirección, Conductor o Solicitante.
+**Demostración:** https://osvaldomanan.github.io/portal-conductores-dideco/demo.html. Usa datos de ejemplo y corre entera en el navegador, sin conectarse a Google. Al entrar puede seguir un recorrido guiado o elegir el rol: Coordinación, Dirección, Conductor o Solicitante.
+
+**El proyecto en una página:** https://osvaldomanan.github.io/portal-conductores-dideco/presentacion.html
 
 ## Qué hace
 

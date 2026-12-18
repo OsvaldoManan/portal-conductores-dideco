@@ -89,13 +89,13 @@ Todos los documentos nacen como **Borrador**. Revíselos antes de imprimir y fir
 tests/correr.sh
 ```
 
-Ejecuta las 43 pruebas de reglas, horas extras, mantención y vencimientos con JavaScriptCore de macOS.
+Ejecuta las 85 pruebas de reglas, horas extras, mantención y vencimientos con JavaScriptCore de macOS.
 
 ```bash
 python3 tests/construir-vista-previa.py
 ```
 
-Genera `tests/vista-previa.html`: la interfaz real con el código del servidor sobre una planilla simulada y datos de demostración. Se abre en cualquier navegador y permite cambiar de perfil desde la barra superior.
+Genera `tests/vista-previa.html`: la interfaz real con el código del servidor sobre una planilla simulada y datos de demostración. Se abre en cualquier navegador y permite elegir el rol al entrar o seguir el recorrido guiado.
 
 ## Si algo falla
 
