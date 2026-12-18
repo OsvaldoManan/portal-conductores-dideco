@@ -242,6 +242,8 @@ details.peq{margin-bottom:10px} details.peq summary{cursor:pointer;font-weight:6
 
 .cubrir.por-revisar{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;border-left-color:var(--azul)}
 
+.ancho{grid-column:1/-1;margin-bottom:14px} .ancho .clases{margin-bottom:6px} .no-sirve{white-space:normal;border-radius:6px}
+
 /* Tabla y ficha de conductores */
 .sub{font-size:18px;margin:12px 0 0}
 .t-fichas{font-size:13px} .t-fichas td,.t-fichas th{padding-left:9px;padding-right:9px} .t-fichas thead th{white-space:normal;vertical-align:bottom;line-height:1.3;letter-spacing:.02em} .t-fichas td.num,.t-fichas td .peq,.t-fichas td .suave{white-space:nowrap} .t-fichas td.emer .peq{white-space:normal}
@@ -403,6 +405,7 @@ function instalarSimulado() {
     var a = _archivoSim(t); _BLOBS[a.getId()] = Utilities.newBlob(typeof _credencialSim === 'function' ? _credencialSim(t) : pix);
     agregar('Archivos_enviados', { conductor: 'Mario Araya Castro', tipo: t, fecha: h0, formato: 'image/png', archivoId: a.getId(), subidoPor: 'mario.araya@munirengo.cl' });
   });
+  leer('Flota').forEach(function (v) { actualizar('Flota', 'patente', v.patente, { licenciaRequerida: { 'Minibús': 'A3', 'Camión': 'A4' }[v.tipo] || 'B' }); });
   agregar('Usuarios', { correo: 'director.dideco@munirengo.cl', nombre: 'Director DIDECO', perfil: 'Dirección', unidad: 'DIDECO' });
   var hoy = soloFecha(new Date());
   function dia(n) { return new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate() + n); }
@@ -661,6 +664,8 @@ function api_inicio() {
   });
   var fichas = leer('Envios_ficha').filter(function (e) { return e.estado === 'Por revisar'; });
   if (fichas.length) alertas.push({ nivel: 'media', modulo: 'conductores', texto: fichas.length === 1 ? fichas[0].conductor + ' envió sus datos y espera la revisión de Coordinación.' : fichas.length + ' conductores enviaron sus datos y esperan la revisión de Coordinación.' });
+  var sinClase = leer('Flota').filter(function (v) { return v.estado === 'Operativa' && !limpiarClases(v.licenciaRequerida); }).length;
+  if (sinClase) alertas.push({ nivel: 'media', modulo: 'flota', texto: 'Falta registrar qué licencia exige' + (sinClase === 1 ? ' 1 vehículo.' : 'n ' + sinClase + ' vehículos.') + ' Sin ese dato el portal no puede comparar.' });
   var ots = leer('Ordenes_trabajo').filter(function (o) { return o.estado !== 'Cerrada'; });
   var enCurso = leer('Viajes').filter(function (v) { return v.estado === 'En curso'; });
   var borradores = leer('Documentos').filter(function (d) { return d.estado === 'Borrador'; });
@@ -763,7 +768,7 @@ function _horasConSalida(conductor, sol, u, fer) {
 
 /**
  * Lo programado en un día: bloques de la calendarización y salidas aprobadas, con su horario en minutos.
- * problema: por qué no puede hacerse tal como está (conductor ausente o vehículo fuera de servicio), o null.
+ * problema: por qué no puede hacerse tal como está (conductor ausente, licencia que no sirve o vehículo fuera de servicio), o null.
  */
 function _ocupacionDia(fecha, u, fer) {
   var iso = isoFecha(fecha), hoy = _hoy();
@@ -832,17 +837,21 @@ function _sugerir(sol, clave, u, fer) {
   var inicio = new Date(sol.fecha.getFullYear(), sol.fecha.getMonth(), sol.fecha.getDate(), 0, tramo.ini);
   var vehiculos = leer('Flota').map(function (v) {
     return { patente: v.patente, tipo: v.tipo, capacidad: v.capacidad === '' ? null : +v.capacidad, operativo: v.estado === 'Operativa',
-      bloqueado: _vencimientosVehiculo(v, u, sol.fecha).bloquea, mantencion: _mantencionVehiculo(v, u).estado };
+      bloqueado: _vencimientosVehiculo(v, u, sol.fecha).bloquea, aceptadas: v.licenciaRequerida, mantencion: _mantencionVehiculo(v, u).estado };
   });
   var ausencias = _ausencias();
   var conductores = leer('Conductores').filter(function (c) { return c.activo !== 'No'; }).map(function (c) {
-    var lic = fechaDe(c.licenciaVence);
-    return { nombre: c.nombre, patenteHabitual: c.patenteHabitual, licenciaVencida: !!lic && lic < sol.fecha,
+    return { nombre: c.nombre, patenteHabitual: c.patenteHabitual, clases: c.claseLicencia, vence: fechaDe(c.licenciaVence),
       ausente: !!ausenciaEn(ausencias, c.nombre, sol.fecha, tramo, u),
       horas: _horasConSalida(c.nombre, sol, u, fer), ultimoTermino: _ultimoTermino(c.nombre, inicio, clave) };
   });
   var ocupacion = _ocupando(_ocupacionDia(sol.fecha, u, fer)).filter(function (o) { return o.clave !== clave; });
   return sugerirAsignacion(sol, vehiculos, conductores, ocupacion, u);
+}
+
+/** Compara la licencia del conductor con la que exige el vehículo. v puede faltar. Ver revisarLicencia. */
+function _licencia(c, v, fecha) {
+  return c ? revisarLicencia({ nombre: c.nombre, clases: c.claseLicencia, vence: fechaDe(c.licenciaVence) }, v ? { patente: v.patente, aceptadas: v.licenciaRequerida } : null, fecha) : null;
 }
 
 /** Avisos al asignar un vehículo y conductor a una solicitud (reglas 8, 9, 14, 15). */
@@ -872,6 +881,8 @@ function api_avisosAsignacion(id, patente, conductor) {
   if (conductor && ausenciaEn(_ausencias(), conductor, sol.fecha, { ini: aMinutos(sol.salida), fin: aMinutos(sol.regreso) }, u)) {
     avisos.push({ codigo: 'ausencia', texto: conductor + ' tiene una ausencia registrada en esa fecha.' });
   }
+  var lic = conductor && _licencia(buscar('Conductores', 'nombre', conductor), v, sol.fecha);
+  if (lic) avisos.unshift({ codigo: lic.bloquea ? 'licencia' : 'licencia-dato', texto: lic.texto + '.' });
   return paraCliente({ avisos: avisos, reglas: reglasAlAprobar(sol, fer, u) });
 }
 
@@ -897,8 +908,8 @@ function api_resolverSolicitud(id, r) {
   var um = umbrales();
   if (_vencimientosVehiculo(v, um).bloquea) throw new Error(r.patente + ' tiene documentos vencidos (regla 9). Asigne otro vehículo.');
   var check = api_avisosAsignacion(id, r.patente, r.conductor);
-  var ausente = check.avisos.filter(function (a) { return a.codigo === 'ausencia'; })[0];
-  if (ausente) throw new Error(ausente.texto + ' Asigne a otro conductor.');
+  var impide = check.avisos.filter(function (a) { return a.codigo === 'ausencia' || a.codigo === 'licencia'; })[0];
+  if (impide) throw new Error(impide.texto + ' Asigne a otro conductor' + (impide.codigo === 'licencia' ? ' o vehículo.' : '.'));
   var anticipacion = check.avisos.some(function (a) { return a.codigo === 'anticipacion'; });
   if (anticipacion && !_si(s.vistoBuenoDirector) && !r.vistoBueno) {
     throw new Error('La solicitud tiene menos de 48 horas de anticipación: requiere visto bueno del Director (regla 14). Marque la casilla de visto bueno si ya lo tiene.');
@@ -996,6 +1007,10 @@ var CAMPOS_VEHICULO = ['tipo', 'marcaModelo', 'estado', 'ubicacion', 'tag', 'cap
 function api_guardarVehiculo(patente, cambios) {
   exigir(COORD);
   var limpio = _limpiar(cambios, CAMPOS_VEHICULO);
+  if ('licenciaRequerida' in limpio) {
+    limpio.licenciaRequerida = limpiarClases(String(limpio.licenciaRequerida || '').replace('Por registrar', ''));
+    if (limpio.licenciaRequerida === null) throw new Error('Marque las licencias que sirven para este vehículo.');
+  }
   if (!buscar('Flota', 'patente', patente)) {
     if (!/^[A-Z]{2,4}-?\d{2,4}$/.test(String(patente).toUpperCase())) throw new Error('Patente no válida.');
     limpio.patente = String(patente).toUpperCase();
@@ -1310,6 +1325,8 @@ function api_iniciarViaje(d) {
   var patente = sol ? sol.patente : (d.patente || c.patenteHabitual);
   var v = buscar('Flota', 'patente', patente);
   if (!v) throw new Error('Indique el vehículo.');
+  var lic = _licencia(c, v, _hoy());
+  if (lic && lic.bloquea) throw new Error(lic.texto + '. No inicie el viaje y avise a Coordinación.');
   if (v.kmActual && km < +v.kmActual - 5) throw new Error('El kilometraje (' + km + ') es menor que el último registrado para ' + patente + ' (' + v.kmActual + '). Revise el odómetro.');
   if (!sol && !String(d.destino || '').trim()) throw new Error('Indique el destino.');
   var n = agregar('Viajes', {
@@ -1861,9 +1878,10 @@ function _edadDe(v) {
 
 function _fichaDe(c, archivos) {
   var f = buscar('Fichas', 'conductor', c.nombre) || {}, e = _edadDe(f.nacimiento);
+  var lic = _licencia(c, buscar('Flota', 'patente', c.patenteHabitual), _hoy());
   return {
     nombre: c.nombre, activo: c.activo, correo: c.correo, patenteHabitual: c.patenteHabitual,
-    claseLicencia: c.claseLicencia === 'Por registrar' ? '' : c.claseLicencia, licenciaVence: c.licenciaVence,
+    claseLicencia: c.claseLicencia === 'Por registrar' ? '' : c.claseLicencia, licenciaVence: c.licenciaVence, licenciaNoSirve: lic && lic.bloquea ? lic.texto : '',
     rut: limpiarRut(f.rut) || String(f.rut || ''), telefono: limpiarTelefono(f.telefono) || String(f.telefono || ''),
     nacimiento: f.nacimiento || '', edad: e.edad, cumpleEn: e.cumpleEn,
     emergenciaTelefono: limpiarTelefono(f.emergenciaTelefono) || String(f.emergenciaTelefono || ''),
@@ -2562,9 +2580,9 @@ function validarAusencia(a, existentes) {
 
 /**
  * Mejores combinaciones de vehículo y conductor para una solicitud.
- * vehiculos: [{patente, tipo, capacidad, operativo, bloqueado, mantencion}]
+ * vehiculos: [{patente, tipo, capacidad, operativo, bloqueado, mantencion, aceptadas}]
  * sol.conductorActual y sol.patenteActual (opcionales): asignación vigente, que se prefiere conservar al buscar un reemplazo
- * conductores: [{nombre, patenteHabitual, licenciaVencida, ausente, horas: {usadas, comprometidas, tope}, ultimoTermino}]
+ * conductores: [{nombre, patenteHabitual, clases, vence, ausente, horas: {usadas, comprometidas, tope}, ultimoTermino}]
  * ocupacion: items del mismo día, como en choquesDelDia
  */
 function sugerirAsignacion(sol, vehiculos, conductores, ocupacion, umbrales) {
@@ -2587,7 +2605,7 @@ function sugerirAsignacion(sol, vehiculos, conductores, ocupacion, umbrales) {
   var cs = conductores.filter(function (c) {
     var s = salidaDe('conductor', c.nombre), motivo = '';
     if (c.ausente) motivo = 'ausente en esa fecha';
-    else if (c.licenciaVencida) motivo = 'licencia vencida a la fecha de la salida';
+    else if (revisarLicencia(c, null, sol.fecha)) motivo = 'licencia vencida a la fecha de la salida';
     else if (s) motivo = 'ocupado en ' + s.texto;
     if (motivo) descartes.push({ quien: c.nombre, motivo: motivo });
     return !motivo;
@@ -2595,9 +2613,13 @@ function sugerirAsignacion(sol, vehiculos, conductores, ocupacion, umbrales) {
 
   var pares = [];
   vs.forEach(function (v) {
+    var sinLicencia = [];
     cs.forEach(function (c) {
       var p = 100, motivos = [], reparos = [];
-      var objecion = false;
+      var objecion = false, lic = revisarLicencia(c, v, sol.fecha);
+      if (lic && lic.bloquea) { sinLicencia.push(c.nombre); return; }
+      if (lic) { p -= 10; reparos.push(lic.texto); }
+      else motivos.push('Licencia adecuada y vigente');
       if (sol.conductorActual === c.nombre) { p += 40; motivos.push('Ya estaba a cargo'); }
       if (sol.patenteActual === v.patente) { p += 15; motivos.push('Mantiene el vehículo'); }
       if (c.patenteHabitual === v.patente) { p += 15; motivos.push('Es su vehículo habitual'); }
@@ -2627,6 +2649,7 @@ function sugerirAsignacion(sol, vehiculos, conductores, ocupacion, umbrales) {
       }
       pares.push({ patente: v.patente, tipo: v.tipo, conductor: c.nombre, puntaje: Math.round(p), objecion: objecion, motivos: motivos, reparos: reparos });
     });
+    if (sinLicencia.length) descartes.push({ quien: v.patente + ' con ' + sinLicencia.join(', '), motivo: 'la licencia no sirve para este vehículo, que exige ' + limpiarClases(v.aceptadas).split(', ').join(' o ') });
   });
   pares.sort(function (a, b) {
     return b.puntaje - a.puntaje || (a.conductor < b.conductor ? -1 : a.conductor > b.conductor ? 1 : a.patente < b.patente ? -1 : 1);
@@ -2695,6 +2718,26 @@ function limpiarClases(t) {
   var l = String(t || '').toUpperCase().split(/[,\s]+/).filter(Boolean);
   if (l.some(function (c) { return CLASES_LICENCIA.indexOf(c) < 0; })) return null;
   return CLASES_LICENCIA.filter(function (c) { return l.indexOf(c) >= 0; }).join(', ');
+}
+
+/** Qué otras clases habilitan para lo mismo que cada una (Ley 18.290, artículo 12). */
+var TAMBIEN_SIRVEN = { A1: ['A2', 'A3'], A2: ['A3'], A4: ['A5'], B: ['A1', 'A2', 'A3', 'A4', 'A5'] };
+
+/**
+ * Si el conductor puede llevar el vehículo en esa fecha. Devuelve null, o {bloquea, texto}.
+ * clases: las del conductor; aceptadas: las que sirven para el vehículo, basta una. Un dato sin registrar avisa, no impide.
+ * Sin aceptadas ni patente revisa solo la vigencia.
+ */
+function revisarLicencia(conductor, vehiculo, fecha) {
+  if (conductor.vence && conductor.vence < fecha) return { bloquea: true, texto: conductor.nombre + ' tiene la licencia vencida a esa fecha' };
+  if (!vehiculo) return null;
+  var tiene = limpiarClases(conductor.clases), sirven = limpiarClases(vehiculo.aceptadas);
+  if (!sirven) return { bloquea: false, texto: 'Falta registrar qué licencia exige ' + vehiculo.patente };
+  if (!tiene) return { bloquea: false, texto: 'Falta registrar la licencia de ' + conductor.nombre };
+  sirven = sirven.split(', '); tiene = tiene.split(', ');
+  var ok = tiene.some(function (c) { return sirven.some(function (s) { return s === c || (TAMBIEN_SIRVEN[s] || []).indexOf(c) >= 0; }); });
+  if (!ok) return { bloquea: true, texto: 'La licencia ' + tiene.join(', ') + ' de ' + conductor.nombre + ' no sirve para ' + vehiculo.patente + ', que exige ' + sirven.join(' o ') };
+  return conductor.vence ? null : { bloquea: false, texto: 'Falta registrar el vencimiento de la licencia de ' + conductor.nombre };
 }
 
 /** Días que faltan para el próximo cumpleaños (0 = hoy). El 29 de febrero se celebra el 1 de marzo en años no bisiestos. */
@@ -3093,6 +3136,8 @@ function _problema(conductor, patente, fecha, tramo, u) {
   var v = patente ? buscar('Flota', 'patente', patente) : null;
   if (v && v.estado !== 'Operativa') return { tipo: 'vehiculo', texto: patente + ' está fuera de servicio' };
   if (v && _vencimientosVehiculo(v, u, fecha).bloquea) return { tipo: 'vehiculo', texto: patente + ' tendrá documentos vencidos' };
+  var lic = _licencia(buscar('Conductores', 'nombre', conductor), v, fecha);
+  if (lic && lic.bloquea) return { tipo: 'licencia', texto: lic.texto };
   return null;
 }
 
@@ -3189,6 +3234,8 @@ function _reemplazar(a, patente, conductor, u, correo) {
   _opciones(a, u, feriados()).descartes.forEach(function (d) {
     if (d.quien === patente || d.quien === conductor) throw new Error(d.quien + ' no está disponible: ' + d.motivo + '.');
   });
+  var lic = _licencia(c, v, a.fecha);
+  if (lic && lic.bloquea) throw new Error(lic.texto + '.');
   var cuando = fechaLarga(a.fecha) + ', de ' + aHora(a.ini) + ' a ' + aHora(a.fin);
   if (a.tipo === 'bloque') {
     if (a.idReemplazo) actualizar('Reemplazos', 'id', a.idReemplazo, { conductor: conductor, patente: patente, creadoPor: correo });
@@ -3866,6 +3913,7 @@ function campos(lista, v) {
   return '<div class="rejilla r2" style="gap:0 12px">' + lista.map(function (c) {
     var val = v[c.k] === undefined || v[c.k] === null ? '' : v[c.k];
     if (c.t === 'date') val = String(val).slice(0, 10);
+    if (c.t === 'clases') return '<div class="ancho" onchange="this.querySelector(\'[name]\').value=clasesDe(this)">' + htmlClases(String(val).split(/[,\s]+/), c.l) + '<input type="hidden" name="' + c.k + '" value="' + esc(val) + '"><p class="nota">' + c.ayuda + '</p></div>';
     var ctl = c.t === 'select'
       ? '<select class="in" name="' + c.k + '">' + c.o.map(function (o) { return '<option' + (String(o) === String(val) ? ' selected' : '') + '>' + esc(o) + '</option>'; }).join('') + '</select>'
       : c.t === 'textarea' ? '<textarea class="in" name="' + c.k + '">' + esc(val) + '</textarea>'
@@ -4096,7 +4144,7 @@ function verSolicitud(id) {
         var caja = m.querySelector('#a-avisos');
         caja.innerHTML = '<p class="suave peq">Revisando reglas…</p>';
         llamar('api_avisosAsignacion', s.id, pat.value, con.value).then(function (r) {
-          caja.innerHTML = (r.avisos.length ? r.avisos.map(function (a) { return '<div class="alerta ' + (a.codigo === 'vencimientos' || a.codigo === 'cruce' || a.codigo === 'ausencia' ? 'alta' : 'media') + '">' + (a.regla ? 'Regla ' + a.regla + ': ' : '') + esc(a.texto) + '</div>'; }).join('') : '<div class="alerta ok">Sin observaciones para esta asignación.</div>') +
+          caja.innerHTML = (r.avisos.length ? r.avisos.map(function (a) { return '<div class="alerta ' + (a.codigo === 'vencimientos' || a.codigo === 'cruce' || a.codigo === 'ausencia' || a.codigo === 'licencia' ? 'alta' : 'media') + '">' + (a.regla ? 'Regla ' + a.regla + ': ' : '') + esc(a.texto) + '</div>'; }).join('') : '<div class="alerta ok">Sin observaciones para esta asignación.</div>') +
             '<p class="peq"><b>Al aprobar se redacta:</b> ' + r.reglas.map(function (n) { return esc(NOMBRE_REGLA[n]) + ' (regla ' + n + ')'; }).join(' · ') + '.</p>';
         }).catch(fallo);
       }
@@ -4137,7 +4185,7 @@ function pintarSugerencias(caja, g, usar) {
     return '<article' + (i ? '' : ' class="mejor"') + '>' + (i ? '' : '<span class="etq info">Mejor opción</span>') + '<b>' + esc(o.patente) + '</b><span>' + esc(corto(o.conductor)) + '</span><ul>' +
       o.reparos.map(function (x) { return '<li class="rep">' + esc(x) + '</li>'; }).join('') + o.motivos.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') +
       '</ul><button type="button" class="btn ' + (i ? 'sec ' : '') + 'chico" data-i="' + i + '">Usar esta</button></article>';
-  }).join('') + '</div>' + desc + '<p class="nota" style="margin-bottom:14px">No compara la clase de licencia con la que exige el vehículo: confírmela antes de aprobar.</p>';
+  }).join('') + '</div>' + desc + '<p class="nota" style="margin-bottom:14px">Solo aparecen conductores con licencia adecuada y vigente, o con ese dato por registrar.</p>';
   caja.querySelectorAll('button[data-i]').forEach(function (b) {
     b.onclick = function () {
       usar(g.opciones[+b.dataset.i]);
@@ -4164,7 +4212,7 @@ function modFlota(p) {
     var vis = lista.filter(function (v) { return FILTRO_FLOTA === 'Todos' || v.estado === FILTRO_FLOTA; });
     var filas = vis.map(function (v) {
       var i = lista.indexOf(v);
-      return '<tr class="clic" onclick="editarVehiculo(' + i + ')"><td class="num">' + (i + 1) + '</td><td><b>' + esc(v.patente) + '</b><br><span class="suave peq">' + esc(v.marcaModelo || 'Marca por registrar') + '</span></td><td>' + esc(v.tipo) + '<br><span class="suave peq">' + esc(v.capacidad) + ' plazas</span></td>' +
+      return '<tr class="clic" onclick="editarVehiculo(' + i + ')"><td class="num">' + (i + 1) + '</td><td><b>' + esc(v.patente) + '</b><br><span class="suave peq">' + esc(v.marcaModelo || 'Marca por registrar') + '</span></td><td>' + esc(v.tipo) + '<br><span class="suave peq">' + esc(v.capacidad) + ' plazas<br>' + (/^[A-F]\d?/.test(v.licenciaRequerida) ? 'Licencia ' + esc(String(v.licenciaRequerida).replace(/, /g, ' o ')) : 'Licencia por definir') + '</span></td>' +
         '<td>' + etqEstado(v.estado) + '</td><td class="peq">' + esc(v.ubicacion) + '</td><td class="peq">' + esc(v.tag) + '</td>' +
         '<td>' + etqEstado(v.vencimientos.estado) + '<div class="suave peq">' + esc(v.vencimientos.detalle) + '</div></td><td class="peq num">' + esc(v.ultimoFolio || '—') + '</td>' +
         '<td>' + barra(v.mantencion.avance) + '<div class="suave peq" style="margin-top:4px">' + miles(v.kmActual) + ' km</div></td><td class="peq" style="min-width:170px">' + accionSugerida(v) + '</td></tr>';
@@ -4181,10 +4229,11 @@ function editarVehiculo(i) {
     { k: 'tipo', l: 'Tipo', t: 'select', o: ['Camioneta', 'Furgón', 'Minibús', 'Camión', 'Automóvil'] }, { k: 'marcaModelo', l: 'Marca y modelo' },
     { k: 'estado', l: 'Estado', t: 'select', o: ['Operativa', 'Sin movimiento', 'En taller', 'De baja'] }, { k: 'ubicacion', l: 'Ubicación' },
     { k: 'tag', l: 'TAG', t: 'select', o: ['Con TAG', 'Sin TAG', 'TAG devuelto a DAF'] }, { k: 'capacidad', l: 'Capacidad de pasajeros', t: 'number' },
-    { k: 'licenciaRequerida', l: 'Licencia requerida' }, { k: 'kmActual', l: 'Kilometraje actual', t: 'number' },
+    { k: 'kmActual', l: 'Kilometraje actual', t: 'number' },
     { k: 'kmUltimaMantencion', l: 'Km de la última mantención', t: 'number' }, { k: 'fechaUltimaMantencion', l: 'Fecha de la última mantención', t: 'date' },
     { k: 'revisionVence', l: 'Revisión técnica vence', t: 'date' }, { k: 'soapVence', l: 'SOAP vence', t: 'date' }, { k: 'permisoVence', l: 'Permiso de circulación vence', t: 'date' },
-    { k: 'ultimoFolio', l: 'Último folio de bitácora' }, { k: 'notas', l: 'Notas', t: 'textarea' }]);
+    { k: 'ultimoFolio', l: 'Último folio de bitácora' }, { k: 'notas', l: 'Notas', t: 'textarea' },
+    { k: 'licenciaRequerida', l: 'Licencias que sirven para conducirlo', t: 'clases', ayuda: 'Basta que el conductor tenga una. <b>B:</b> hasta 9 asientos sin contar al conductor, o carga de hasta 3.500 kg de peso bruto. <b>A2:</b> de 10 a 17 asientos, y hasta 32 con requisitos adicionales. <b>A3:</b> pasajeros sin límite de asientos. <b>A4 y A5:</b> carga sobre 3.500 kg. Confírmelo con el padrón del vehículo.' }]);
   var fotos = v && v.ultimasFotos.length ? '<p class="peq"><b>Últimas fotos:</b> ' + v.ultimasFotos.map(function (f) { return '<a target="_blank" href="' + esc(f.url) + '">' + esc(f.angulo) + ' (' + fecha(f.fecha) + ')</a>'; }).join(' · ') + '</p>' : '';
   editar(v ? 'Ficha de ' + esc(v.patente) : 'Agregar vehículo', lista, v || { estado: 'Operativa', tag: 'Sin TAG' }, function (d) {
     var pat = v ? v.patente : String(d.patente || '').toUpperCase().trim();
@@ -4332,7 +4381,7 @@ function modReemplazos(p) {
         coord && claras > 1 ? '<button class="btn" onclick="cubrirTodo(this)">Asignar ' + claras + ' sin observaciones</button>' : '') +
       '<div class="flujo">' + seccion('Ausencias', 'Vigentes y programadas. Quien está ausente no aparece en las sugerencias.', tabla(['Conductor', 'Tipo', 'Fechas', 'Estado', '<span class="sr">Acción</span>'], aus, 'No hay ausencias registradas.')) +
       seccion('Reemplazos asignados', 'Valen solo para ese día. La calendarización semanal no cambia.', tabla(['Día', 'Programa', 'En vez de', 'Va', '<span class="sr">Acción</span>'], hechos, 'No hay reemplazos asignados.')) + '</div>' +
-      '<p class="nota">Al asignar se avisa por correo al conductor que cubre. Si es una salida aprobada, también al solicitante, y los documentos se redactan de nuevo. El portal no compara la clase de licencia con la que exige el vehículo: confírmela antes de asignar.</p></div>',
+      '<p class="nota">Al asignar se avisa por correo al conductor que cubre. Si es una salida aprobada, también al solicitante, y los documentos se redactan de nuevo. No se puede asignar a quien no tenga la licencia que exige el vehículo.</p></div>',
       coord ? '<button class="btn sec" onclick="reportarFalla()">Vehículo con falla</button><button class="btn sec" onclick="registrarAusencia()">Registrar ausencia</button>' : '');
   }).catch(fallaEn(p));
 }
@@ -4564,8 +4613,8 @@ function faltantes(f) {
     .concat(docCompleto(f, 'Carnet') ? [] : ['carnet'], docCompleto(f, 'Licencia') ? [] : ['foto de licencia'], archivoDe(f, 'Hoja de vida') ? [] : ['hoja de vida']);
 }
 
-function htmlClases(tiene) {
-  return '<fieldset class="clases"><legend>Tipo de licencia</legend>' + CLASES.map(function (c) { return '<label><input type="checkbox" data-clase="' + c + '"' + (tiene.indexOf(c) >= 0 ? ' checked' : '') + '>' + c + '</label>'; }).join('') + '</fieldset>';
+function htmlClases(tiene, titulo) {
+  return '<fieldset class="clases"><legend>' + (titulo || 'Tipo de licencia') + '</legend>' + CLASES.map(function (c) { return '<label><input type="checkbox" data-clase="' + c + '"' + (tiene.indexOf(c) >= 0 ? ' checked' : '') + '>' + c + '</label>'; }).join('') + '</fieldset>';
 }
 function clasesDe(el) { return Array.prototype.map.call(el.querySelectorAll('[data-clase]:checked'), function (x) { return x.dataset.clase; }).join(', '); }
 
@@ -4612,7 +4661,7 @@ function htmlTablaFichas() {
     return '<tr><th scope="row"><button class="nombre" onclick="verFicha(' + i + ')">' + esc(f.nombre) + '</button>' + (f.activo === 'No' ? ' <span class="etq">Inactivo</span>' : '') + (f.envio ? '<div><span class="etq info">Por revisar</span></div>' : f.devuelta ? '<div><span class="etq aviso">Por corregir</span></div>' : '') + '</th>' +
       '<td class="num">' + (esc(rutBonito(f.rut)) || nada) + '</td><td class="num">' + (telEnlace(f.telefono) || nada) + '</td>' +
       '<td>' + (f.correo ? '<a href="mailto:' + esc(f.correo) + '">' + esc(f.correo).replace('@', '<wbr>@') + '</a>' : nada) + '</td><td class="num">' + (f.patenteHabitual ? '<b>' + esc(f.patenteHabitual) + '</b>' : '<span class="suave">Sin asignar</span>') + '</td>' +
-      '<td>' + (f.claseLicencia ? '<b>' + esc(f.claseLicencia) + '</b>' : nada) + (dias === null ? '' : dias < 0 ? '<div><span class="etq mal">Vencida</span></div>' : '<div class="suave peq">vence ' + fecha(f.licenciaVence) + '</div>') + '</td>' +
+      '<td>' + (f.claseLicencia ? '<b>' + esc(f.claseLicencia) + '</b>' : nada) + (dias === null ? '' : dias < 0 ? '<div><span class="etq mal">Vencida</span></div>' : '<div class="suave peq">vence ' + fecha(f.licenciaVence) + '</div>') + (f.licenciaNoSirve && !(dias < 0) ? '<div><span class="etq mal no-sirve">No sirve para ' + esc(f.patenteHabitual) + '</span></div>' : '') + '</td>' +
       '<td>' + (f.nacimiento ? '<b>' + f.edad + ' años</b><div class="suave peq">' + cumple(f.nacimiento) + '</div>' + (f.cumpleEn === 0 ? '<span class="etq info">Hoy está de cumpleaños</span>' : f.cumpleEn <= 7 ? '<span class="etq info">Cumple en ' + f.cumpleEn + (f.cumpleEn === 1 ? ' día' : ' días') + '</span>' : '') : nada) + '</td>' +
       '<td class="num emer">' + (telEnlace(f.emergenciaTelefono) || nada) + (f.emergenciaNombre ? '<div class="suave peq">' + esc(f.emergenciaNombre) + (f.emergenciaParentesco ? ', ' + esc(f.emergenciaParentesco.toLowerCase()) : '') + '</div>' : '') + '</td>' +
       '<td><div class="docs">' + doc('Carnet') + doc('Licencia') + '</div></td>' +

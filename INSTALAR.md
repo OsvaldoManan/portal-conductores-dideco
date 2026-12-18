@@ -49,7 +49,7 @@ En la planilla (o después, desde el portal):
 | Pestaña | Qué completar |
 |---|---|
 | Conductores | **Correo @munirengo.cl de cada conductor** (sin esto no puede entrar a la app), calidad jurídica, clase y vencimiento de licencia, topes de horas extras según decreto |
-| Flota | Marca y modelo, capacidad real, vencimientos de revisión técnica, SOAP y permiso de circulación, kilometraje actual y de la última mantención |
+| Flota | **Licencias que sirven para conducir cada vehículo** (sin esto no se compara con la del conductor), marca y modelo, capacidad real, vencimientos de revisión técnica, SOAP y permiso de circulación, kilometraje actual y de la última mantención |
 | Umbrales | `dafNombre` (Directora de Administración y Finanzas que firma), `correoCoordinacion` |
 | Usuarios | Correo del Director DIDECO con perfil `Dirección`; otras personas de coordinación con perfil `Coordinación` |
 | Feriados | Verificar contra el calendario oficial |
@@ -89,7 +89,7 @@ Todos los documentos nacen como **Borrador**. Revíselos antes de imprimir y fir
 tests/correr.sh
 ```
 
-Ejecuta las 100 pruebas de reglas, horas extras, mantención y vencimientos con JavaScriptCore de macOS.
+Ejecuta las 117 pruebas de reglas, horas extras, mantención y vencimientos con JavaScriptCore de macOS.
 
 ```bash
 python3 tests/construir-vista-previa.py

@@ -10,7 +10,7 @@ Plataforma para coordinar la flota y los conductores de la Dirección de Desarro
 
 ## Qué hace
 
-- **Operación:** inicio con alertas e hitos, línea de tiempo del día por vehículo con aviso de choques, calendarización semanal, y requerimientos de salida con revisión automática y sugerencia de vehículo y conductor. Ausencias y reemplazos: vacaciones, permisos y licencias de los conductores, vehículos con falla, salidas que quedan sin cubrir y quién puede tomarlas.
+- **Operación:** inicio con alertas e hitos, línea de tiempo del día por vehículo con aviso de choques, calendarización semanal, y requerimientos de salida con revisión automática y sugerencia de vehículo y conductor. Impide asignar a quien tenga la licencia vencida o sin la clase que exige el vehículo. Ausencias y reemplazos: vacaciones, permisos y licencias de los conductores, vehículos con falla, salidas que quedan sin cubrir y quién puede tomarlas.
 - **Flota:** ficha de vehículos con vencimientos, plan de mantención y órdenes de trabajo, y bitácoras.
 - **Personas:** tabla de conductores con RUT, contacto, licencia, edad, contacto de emergencia y documentos (carnet, licencia y hoja de vida), alertas de horas y horas extras diurnas y nocturnas.
 - **Documentos:** redacta como borrador en Google Docs la solicitud de salida, el permiso de circulación, el cometido, la bitácora y los memorándums mensuales a DAF. Aplica 15 reglas de automatización.
