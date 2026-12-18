@@ -2,17 +2,17 @@
 
 Plataforma para coordinar la flota y los conductores de la Dirección de Desarrollo Comunitario (DIDECO). Funciona sobre Google Workspace: Google Sheets como base de datos, Apps Script y documentos de Google.
 
-**Entrar al portal:** https://osvaldomanan.github.io/portal-conductores-dideco/ (se ingresa con la cuenta de Google).
+**Entrar al portal:** https://osvaldomanan.github.io/portal-conductores-dideco/ (pide correo y clave, y después la cuenta de Google).
 
 **Demostración:** https://osvaldomanan.github.io/portal-conductores-dideco/demo.html. Usa datos de ejemplo y corre entera en el navegador, sin conectarse a Google. Con el selector de arriba a la derecha puede ver el portal como Coordinación, Dirección, Conductor o Solicitante.
 
 ## Qué hace
 
-- **Operación:** inicio con alertas e hitos, calendarización semanal por programa y conductor, y requerimientos de salida con revisión automática.
+- **Operación:** inicio con alertas e hitos, línea de tiempo del día por vehículo con aviso de choques, calendarización semanal, y requerimientos de salida con revisión automática y sugerencia de vehículo y conductor.
 - **Flota:** ficha de vehículos con vencimientos, plan de mantención y órdenes de trabajo, y bitácoras.
 - **Personas:** conductores, alertas de horas y horas extras diurnas y nocturnas.
 - **Documentos:** redacta como borrador en Google Docs la solicitud de salida, el permiso de circulación, el cometido, la bitácora y los memorándums mensuales a DAF. Aplica 15 reglas de automatización.
-- **App del conductor:** registra la jornada, los viajes, el kilometraje y las fotos del vehículo desde el celular.
+- **App del conductor:** un botón principal que muestra el siguiente paso (iniciar jornada, salir, llegué). Registra la jornada, los viajes, el kilometraje y las fotos del vehículo desde el celular.
 
 ## Estructura
 
